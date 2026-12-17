@@ -1,0 +1,15 @@
+-- Show a list of items.
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = display $
+  div []
+    [ h1 [] [text "My Grocery List"]
+    , ul [] [li [] [text item] | item <- groceries]
+    ]
+
+groceries :: [String]
+groceries =
+  ["Black Beans", "Limes", "Greek Yogurt", "Cilantro", "Honey", "Sweet Potatoes", "Cumin", "Chili Powder", "Quinoa"]

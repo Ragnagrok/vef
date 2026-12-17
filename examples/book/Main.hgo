@@ -1,0 +1,27 @@
+-- Make a GET request to load a book called "Public Opinion".
+import Vef
+import Vef.Html
+import qualified Vef.Http as Http
+
+main :: IO ()
+main = pageWith PageWith
+  { start = (Loading, [perform (GotText <$> Http.get "public-opinion.txt")])
+  , update
+  , subscriptions = \_ -> []
+  , view
+  }
+
+data Model = Failure | Loading | Success String
+
+newtype Msg = GotText (Either Http.Error String)
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update (GotText result) _ = case result of
+  Right book -> (Success book, [])
+  Left _ -> (Failure, [])
+
+view :: Model -> Html Msg
+view = \case
+  Failure -> text "I was unable to load your book."
+  Loading -> text "Loading..."
+  Success book -> pre [] [text book]

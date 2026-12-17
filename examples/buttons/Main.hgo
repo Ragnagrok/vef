@@ -1,0 +1,21 @@
+-- Press buttons to increment and decrement a counter.
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = page Page {start = 0, update, view}
+
+data Msg = Increment | Decrement
+
+update :: Msg -> Int -> Int
+update Increment count = count + 1
+update Decrement count = count - 1
+
+view :: Int -> Html Msg
+view count =
+  div []
+    [ button [onClick Decrement] [text "-"]
+    , div [] [text (show count)]
+    , button [onClick Increment] [text "+"]
+    ]

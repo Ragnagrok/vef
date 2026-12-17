@@ -1,0 +1,37 @@
+[
+  {"group": "HTML", "examples": [
+    {"name": "hello", "title": "Hello", "elm": "hello"},
+    {"name": "groceries", "title": "Groceries", "elm": "groceries"},
+    {"name": "shapes", "title": "Shapes", "elm": "shapes"}]},
+  {"group": "User Input", "examples": [
+    {"name": "buttons", "title": "Buttons", "elm": "buttons"},
+    {"name": "text-fields", "title": "Text Fields", "elm": "text-fields"},
+    {"name": "forms", "title": "Forms", "elm": "forms"}]},
+  {"group": "Random", "examples": [
+    {"name": "numbers", "title": "Numbers", "elm": "numbers"},
+    {"name": "cards", "title": "Cards", "elm": "cards"},
+    {"name": "positions", "title": "Positions", "elm": "positions"}]},
+  {"group": "HTTP", "examples": [
+    {"name": "book", "title": "Book", "elm": "book"},
+    {"name": "quotes", "title": "Quotes", "elm": "quotes"}]},
+  {"group": "Time", "examples": [
+    {"name": "time", "title": "Time", "elm": "time"},
+    {"name": "clock", "title": "Clock", "elm": "clock"}]},
+  {"group": "Files", "examples": [
+    {"name": "upload", "title": "Upload", "elm": "upload"},
+    {"name": "drag-and-drop", "title": "Drag-and-Drop", "elm": "drag-and-drop"},
+    {"name": "image-previews", "title": "Image Previews", "elm": "image-previews"}]},
+  {"group": "WebGL", "examples": [
+    {"name": "triangle", "title": "Triangle", "elm": "triangle"},
+    {"name": "cube", "title": "Cube", "elm": "cube"},
+    {"name": "crate", "title": "Crate", "elm": "crate"},
+    {"name": "runestone", "title": "Runestone", "elm": "thwomp"},
+    {"name": "first-person", "title": "First Person", "elm": "first-person"}]},
+  {"group": "Playground", "examples": [
+    {"name": "picture", "title": "Picture", "elm": "picture"},
+    {"name": "animation", "title": "Animation", "elm": "animation"},
+    {"name": "mouse", "title": "Mouse", "elm": "mouse"},
+    {"name": "keyboard", "title": "Keyboard", "elm": "keyboard"},
+    {"name": "turtle", "title": "Turtle", "elm": "turtle"},
+    {"name": "viking", "title": "Viking", "elm": "mario"}]}
+]

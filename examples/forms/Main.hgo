@@ -1,0 +1,34 @@
+-- Input a user name and password. Make sure the password matches.
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = page Page {start = Model {name = "", password = "", again = ""}, update, view}
+
+data Model = Model {name, password, again :: String}
+
+data Msg = Name String | Password String | Again String
+
+update :: Msg -> Model -> Model
+update msg model = case msg of
+  Name name -> model {name}
+  Password password -> model {password}
+  Again again -> model {again}
+
+view :: Model -> Html Msg
+view model =
+  div []
+    [ field "text" "Name" model.name Name
+    , field "password" "Password" model.password Password
+    , field "password" "Re-enter Password" model.again Again
+    , validation model
+    ]
+
+field :: String -> String -> String -> (String -> msg) -> Html msg
+field kind hint content toMsg = input [type_ kind, placeholder hint, value content, onInput toMsg] []
+
+validation :: Model -> Html msg
+validation model
+  | model.password == model.again = div [style "color" "green"] [text "OK"]
+  | otherwise = div [style "color" "red"] [text "Passwords do not match!"]

@@ -1,0 +1,22 @@
+-- Press a button to generate a random number between 1 and 6.
+import Prelude hiding (div)
+import System.Random
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = pageWith PageWith {start = (1, []), update, subscriptions = \_ -> [], view}
+
+data Msg = Roll | NewFace Int
+
+update :: Msg -> Int -> (Int, [Cmd Msg])
+update msg face = case msg of
+  Roll -> (face, [perform (NewFace <$> randomRIO (1, 6))])
+  NewFace new -> (new, [])
+
+view :: Int -> Html Msg
+view face =
+  div []
+    [ h1 [] [text (show face)]
+    , button [onClick Roll] [text "Roll"]
+    ]

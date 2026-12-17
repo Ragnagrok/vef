@@ -1,0 +1,55 @@
+-- What the browser tells about something that happened: a click, a key, the
+-- text of a field. Html's on gives one to a function that makes a message of
+-- it, and so do the subscriptions of Vef.
+--
+-- It is an object of JavaScript's. Those most used are here, and string,
+-- number and bool read any other by its path: string "target.name". What is
+-- not there is "", 0 or False.
+module Vef.Event
+  ( Event, key, value, checked, pageX, pageY, clientX, clientY, offsetX, offsetY, button, files
+  , string, number, bool, fromJson
+  ) where
+
+import Vef.File
+
+foreign import go type "github.com/Ragnagrok/vef/dom.Value" Event
+
+-- The key of a keydown or a keyup, as the browser names it: "a", "Enter",
+-- "ArrowUp", " ".
+key :: Event -> String
+key e = string "key" e
+
+-- The text of the field that the event is of, and whether a checkbox is on.
+value :: Event -> String
+value e = string "target.value" e
+
+checked :: Event -> Bool
+checked e = bool "target.checked" e
+
+-- Where the mouse is: from the corner of the page, of the window, and of the
+-- element.
+pageX, pageY, clientX, clientY, offsetX, offsetY :: Event -> Double
+pageX e = number "pageX" e
+pageY e = number "pageY" e
+clientX e = number "clientX" e
+clientY e = number "clientY" e
+offsetX e = number "offsetX" e
+offsetY e = number "offsetY" e
+
+-- The button of the mouse: 0 is the main one.
+button :: Event -> Int
+button e = round (number "button" e)
+
+-- The files chosen in an input of type "file", or dropped on an element.
+files :: Event -> [File]
+files e = [goFile e i | i <- [0 .. goFileCount e - 1]]
+
+foreign import go "github.com/Ragnagrok/vef/dom.FileCount" goFileCount :: Event -> Int
+foreign import go "github.com/Ragnagrok/vef/dom.File" goFile :: Event -> Int -> File
+
+foreign import go "github.com/Ragnagrok/vef/dom.String" string :: String -> Event -> String
+foreign import go "github.com/Ragnagrok/vef/dom.Number" number :: String -> Event -> Double
+foreign import go "github.com/Ragnagrok/vef/dom.Bool" bool :: String -> Event -> Bool
+
+-- An event that did not happen, for tests: fromJson "{\"key\": \"Enter\"}".
+foreign import go "github.com/Ragnagrok/vef/dom.FromJSON" fromJson :: String -> Event

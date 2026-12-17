@@ -1,0 +1,236 @@
+-- The elements of a page, their attributes and their events, as functions.
+--
+--   view :: Int -> Html Msg
+--   view count =
+--     div []
+--       [ button [onClick Decrement] [text "-"]
+--       , div [] [text (show count)]
+--       , button [onClick Increment] [text "+"]
+--       ]
+--
+-- An element takes its attributes and what is inside it. The names are HTML's,
+-- with a _ at the end where Hago or its Prelude need them (class_, type_,
+-- for_, id_, main_, min_, max_), but for div and span, which are too much used
+-- here: a program that uses them says import Prelude hiding (div, span).
+--
+-- What is not here is made with node and attribute, and events with on.
+module Vef.Html
+  ( Html, Attribute, text, node, attribute, toString
+    -- structure
+  , div, span, p, h1, h2, h3, h4, h5, h6, main_, section, article, header, footer, nav, aside
+  , a, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
+  , ul, ol, li, dl, dt, dd, table, caption, thead, tbody, tfoot, tr, th, td
+  , img, figure, figcaption, canvas, audio, video, iframe, details, summary
+    -- forms
+  , form, fieldset, legend, label, input, textarea, button, select, option, progress
+    -- attributes
+  , class_, id_, style, title, lang, hidden, href, target, src, alt, width, height
+  , type_, name, value, checked, placeholder, disabled, readonly, required, autofocus, multiple, accept, selected
+  , min_, max_, step, rows, cols, for_, action, colspan, rowspan, tabindex, role, aria
+    -- events
+  , onClick, onDoubleClick, onInput, onChange, onCheck, onSubmit, onFocus, onBlur
+  , onMouseEnter, onMouseLeave, onMouseDown, onMouseUp, on, onPrevent, onStop
+  ) where
+
+import Prelude hiding (div, span)
+import Vef.Event (Event)
+import qualified Vef.Event as Event
+import Vef.Number (shown)
+import Vef.Tree
+
+text :: String -> Html msg
+text s = Text s
+
+-- An element by its name: node "dialog" [] [...].
+node :: String -> [Attribute msg] -> [Html msg] -> Html msg
+node tag attributes children = Node HtmlSpace tag attributes children
+
+-- Elements ---------------------------------------------------------------------
+
+div, span, p, h1, h2, h3, h4, h5, h6, main_, section, article, header, footer, nav, aside
+  :: [Attribute msg] -> [Html msg] -> Html msg
+div = node "div"
+span = node "span"
+p = node "p"
+h1 = node "h1"
+h2 = node "h2"
+h3 = node "h3"
+h4 = node "h4"
+h5 = node "h5"
+h6 = node "h6"
+main_ = node "main"
+section = node "section"
+article = node "article"
+header = node "header"
+footer = node "footer"
+nav = node "nav"
+aside = node "aside"
+
+a, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
+  :: [Attribute msg] -> [Html msg] -> Html msg
+a = node "a"
+br = node "br"
+hr = node "hr"
+pre = node "pre"
+code = node "code"
+blockquote = node "blockquote"
+cite = node "cite"
+strong = node "strong"
+em = node "em"
+small = node "small"
+sub = node "sub"
+sup = node "sup"
+mark = node "mark"
+
+ul, ol, li, dl, dt, dd, table, caption, thead, tbody, tfoot, tr, th, td
+  :: [Attribute msg] -> [Html msg] -> Html msg
+ul = node "ul"
+ol = node "ol"
+li = node "li"
+dl = node "dl"
+dt = node "dt"
+dd = node "dd"
+table = node "table"
+caption = node "caption"
+thead = node "thead"
+tbody = node "tbody"
+tfoot = node "tfoot"
+tr = node "tr"
+th = node "th"
+td = node "td"
+
+img, figure, figcaption, canvas, audio, video, iframe, details, summary
+  :: [Attribute msg] -> [Html msg] -> Html msg
+img = node "img"
+figure = node "figure"
+figcaption = node "figcaption"
+canvas = node "canvas"
+audio = node "audio"
+video = node "video"
+iframe = node "iframe"
+details = node "details"
+summary = node "summary"
+
+form, fieldset, legend, label, input, textarea, button, select, option, progress
+  :: [Attribute msg] -> [Html msg] -> Html msg
+form = node "form"
+fieldset = node "fieldset"
+legend = node "legend"
+label = node "label"
+input = node "input"
+textarea = node "textarea"
+button = node "button"
+select = node "select"
+option = node "option"
+progress = node "progress"
+
+-- Attributes -------------------------------------------------------------------
+
+-- An attribute by its name: attribute "data-id" "7".
+attribute :: String -> String -> Attribute msg
+attribute k v = Attribute k v
+
+-- One of CSS: style "color" "red". Each is an attribute of its own.
+style :: String -> String -> Attribute msg
+style k v = Style k v
+
+class_, id_, title, lang, href, target, src, alt, type_, name, placeholder, accept, min_, max_, step, for_, action, role
+  :: String -> Attribute msg
+class_ = attribute "class"
+id_ = attribute "id"
+title = attribute "title"
+lang = attribute "lang"
+href = attribute "href"
+target = attribute "target"
+src = attribute "src"
+alt = attribute "alt"
+type_ = attribute "type"
+name = attribute "name"
+placeholder = attribute "placeholder"
+accept = attribute "accept"
+min_ = attribute "min"
+max_ = attribute "max"
+step = attribute "step"
+for_ = attribute "for"
+action = attribute "action"
+role = attribute "role"
+
+-- aria "label" "Close" is aria-label.
+aria :: String -> String -> Attribute msg
+aria k v = attribute ("aria-" ++ k) v
+
+-- In pixels, for an image, a canvas or a drawing of SVG.
+width, height :: Double -> Attribute msg
+width n = attribute "width" (shown n)
+height n = attribute "height" (shown n)
+
+rows, cols, colspan, rowspan, tabindex :: Int -> Attribute msg
+rows n = attribute "rows" (show n)
+cols n = attribute "cols" (show n)
+colspan n = attribute "colspan" (show n)
+rowspan n = attribute "rowspan" (show n)
+tabindex n = attribute "tabindex" (show n)
+
+-- There or not.
+hidden, disabled, readonly, required, autofocus, multiple, selected :: Bool -> Attribute msg
+hidden = whether "hidden"
+disabled = whether "disabled"
+readonly = whether "readonly"
+required = whether "required"
+autofocus = whether "autofocus"
+multiple = whether "multiple"
+selected = whether "selected"
+
+-- An attribute of no name is none.
+whether :: String -> Bool -> Attribute msg
+whether k there = attribute (if there then k else "") ""
+
+-- The text of a field, and whether a checkbox is on. The field has what the
+-- view says, so one whose onInput changes nothing cannot be written in.
+value :: String -> Attribute msg
+value s = Property (Value s)
+
+checked :: Bool -> Attribute msg
+checked there = Property (Checked there)
+
+-- Events -----------------------------------------------------------------------
+
+onClick, onDoubleClick, onFocus, onBlur, onMouseEnter, onMouseLeave, onMouseDown, onMouseUp
+  :: msg -> Attribute msg
+onClick msg = on "click" (\_ -> Just msg)
+onDoubleClick msg = on "dblclick" (\_ -> Just msg)
+onFocus msg = on "focus" (\_ -> Just msg)
+onBlur msg = on "blur" (\_ -> Just msg)
+onMouseEnter msg = on "mouseenter" (\_ -> Just msg)
+onMouseLeave msg = on "mouseleave" (\_ -> Just msg)
+onMouseDown msg = on "mousedown" (\_ -> Just msg)
+onMouseUp msg = on "mouseup" (\_ -> Just msg)
+
+-- With the text of the field: onInput at each key, and onChange when the user
+-- leaves it, or chooses an option.
+onInput, onChange :: (String -> msg) -> Attribute msg
+onInput f = on "input" (Just . f . Event.value)
+onChange f = on "change" (Just . f . Event.value)
+
+-- Whether the checkbox is on.
+onCheck :: (Bool -> msg) -> Attribute msg
+onCheck f = on "change" (Just . f . Event.checked)
+
+-- The form is not sent anywhere: the message is all that happens.
+onSubmit :: msg -> Attribute msg
+onSubmit msg = onPrevent "submit" (\_ -> Just msg)
+
+-- An event by its name, and the message it makes, if any:
+--
+--   on "keydown" (\e -> if key e == "Enter" then Just Send else Nothing)
+on :: String -> (Event -> Maybe msg) -> Attribute msg
+on event f = On event How {prevent = False, stop = False} f
+
+-- As on, and the browser does not do what it does by itself when there is a
+-- message: drop an image in the page and it opens it.
+onPrevent :: String -> (Event -> Maybe msg) -> Attribute msg
+onPrevent event f = On event How {prevent = True, stop = False} f
+
+-- As on, and the elements around do not hear it.
+onStop :: String -> (Event -> Maybe msg) -> Attribute msg
+onStop event f = On event How {prevent = False, stop = True} f

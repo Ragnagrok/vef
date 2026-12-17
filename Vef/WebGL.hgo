@@ -1,0 +1,113 @@
+-- Three dimensions, drawn by the graphics card in a canvas of the page.
+--
+--   toHtml [width 400, height 400]
+--     [entity vertexShader fragmentShader triangle [matrix "perspective" camera]]
+--
+-- An entity is a mesh of triangles and the two programs (in GLSL, WebGL 1's)
+-- that say where each corner goes in the canvas and what colour each point is.
+-- What the programs take from here is named as they name it: an attribute has
+-- a value for each corner, and goes with the mesh; a uniform has one for all
+-- of them, and may change at each view.
+--
+-- A mesh is sent to the card once, the first time it is drawn, so it is for
+-- the top of a module, and not for a view to make again each time.
+module Vef.WebGL
+  ( toHtml, toHtmlWith, Option, clearColor
+  , Entity, entity
+  , Mesh, triangles, Input, number, vector2, vector3
+  , Uniform, matrix, uniform, uniform3, texture
+  , Texture, loadTexture, loadPixels
+  ) where
+
+import Data.Vector (Vector, fromList)
+import Vef.Html (Html, Attribute, canvas)
+import Vef.Tree (Attribute (..), Canvas)
+import Vef.Vector
+
+toHtml :: [Attribute msg] -> [Entity] -> Html msg
+toHtml attributes entities = toHtmlWith [] attributes entities
+
+toHtmlWith :: [Option] -> [Attribute msg] -> [Entity] -> Html msg
+toHtmlWith options attributes entities = canvas (Draw 0 draw : attributes) []
+  where
+    (red, green, blue, alpha) = foldl (\_ (ClearColor r g b a) -> (r, g, b, a)) (0, 0, 0, 0) options
+    draw node = do
+      scene <- goBegin node red green blue alpha
+      mapM_ (\(Entity vertex fragment mesh uniforms) -> do
+        goUse scene vertex fragment
+        mapM_ (\(Uniform set) -> set scene) uniforms
+        goDraw scene mesh) entities
+
+data Option = ClearColor Double Double Double Double
+
+-- What is behind everything: red, green, blue and how opaque, from 0 to 1.
+-- Without it, what the page has.
+clearColor :: Double -> Double -> Double -> Double -> Option
+clearColor r g b a = ClearColor r g b a
+
+data Entity = Entity String String Mesh [Uniform]
+
+-- entity vertexShader fragmentShader mesh uniforms
+entity :: String -> String -> Mesh -> [Uniform] -> Entity
+entity vertex fragment mesh uniforms = Entity vertex fragment mesh uniforms
+
+-- Meshes -----------------------------------------------------------------------
+
+foreign import go type "*github.com/Ragnagrok/vef/gl.Mesh" Mesh
+
+-- What an attribute of the program takes of each corner.
+data Input v = Input String Int (v -> [Double])
+
+number :: String -> (v -> Double) -> Input v
+number name f = Input name 1 (\v -> [f v])
+
+vector2 :: String -> (v -> Vec2) -> Input v
+vector2 name f = Input name 2 (\v -> let a = f v in [a.x, a.y])
+
+vector3 :: String -> (v -> Vec3) -> Input v
+vector3 name f = Input name 3 (\v -> let a = f v in [a.x, a.y, a.z])
+
+-- triangles [vector3 "position" (.position), vector3 "color" (.color)] [(a, b, c), ...]
+triangles :: [Input v] -> [(v, v, v)] -> Mesh
+triangles inputs corners = goMesh
+  (fromList [name | Input name _ _ <- inputs])
+  (fromList [n | Input _ n _ <- inputs])
+  (fromList [e | (a, b, c) <- corners, v <- [a, b, c], Input _ _ f <- inputs, e <- f v])
+
+foreign import go "github.com/Ragnagrok/vef/gl.NewMesh" goMesh :: Vector String -> Vector Int -> Vector Double -> Mesh
+
+-- Uniforms ---------------------------------------------------------------------
+
+newtype Uniform = Uniform (Scene -> IO ())
+
+matrix :: String -> Mat4 -> Uniform
+matrix name m = Uniform (\scene -> goMatrix scene name (fromList (entries m)))
+
+uniform :: String -> Double -> Uniform
+uniform name n = Uniform (\scene -> goNumbers scene name (fromList [n]))
+
+uniform3 :: String -> Vec3 -> Uniform
+uniform3 name v = Uniform (\scene -> goNumbers scene name (fromList [v.x, v.y, v.z]))
+
+-- For a sampler2D.
+texture :: String -> Texture -> Uniform
+texture name t = Uniform (\scene -> goTexture scene name t)
+
+foreign import go type "*github.com/Ragnagrok/vef/gl.Texture" Texture
+
+-- An image to put on triangles, from its URL; its sides are a power of two
+-- (256, 512). loadPixels keeps each of its points a square when it is seen
+-- from near, as small drawings want.
+loadTexture, loadPixels :: String -> IO (Either String Texture)
+loadTexture url = goLoad url False
+loadPixels url = goLoad url True
+
+foreign import go "github.com/Ragnagrok/vef/gl.Load" goLoad :: String -> Bool -> IO (Either String Texture)
+
+foreign import go type "*github.com/Ragnagrok/vef/gl.Scene" Scene
+foreign import go "github.com/Ragnagrok/vef/gl.Begin" goBegin :: Canvas -> Double -> Double -> Double -> Double -> IO Scene
+foreign import go ".Use" goUse :: Scene -> String -> String -> IO ()
+foreign import go ".Matrix" goMatrix :: Scene -> String -> Vector Double -> IO ()
+foreign import go ".Numbers" goNumbers :: Scene -> String -> Vector Double -> IO ()
+foreign import go ".Texture" goTexture :: Scene -> String -> Texture -> IO ()
+foreign import go ".Draw" goDraw :: Scene -> Mesh -> IO ()

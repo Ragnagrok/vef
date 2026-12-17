@@ -1,0 +1,18 @@
+-- File upload with the <input type="file"> node.
+import Prelude hiding (div)
+import Vef
+import Vef.Event (files)
+import Vef.File (File)
+import Vef.Html
+
+main :: IO ()
+main = page Page {start = [], update = \(GotFiles new) _ -> new, view}
+
+newtype Msg = GotFiles [File]
+
+view :: [File] -> Html Msg
+view model =
+  div []
+    [ input [type_ "file", multiple True, on "change" (Just . GotFiles . files)] []
+    , div [] [text (show model)]
+    ]

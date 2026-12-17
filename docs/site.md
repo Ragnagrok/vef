@@ -1,0 +1,101 @@
+# Vef
+
+Vef makes web pages in Hago, in the style of [Elm](https://elm-lang.org): a program is a value, a
+function that says the next one when something happens, and another that says how it is seen. The
+page is compiled to WebAssembly. These are [Elm's examples](https://elm-lang.org/examples), all
+twenty-seven, written in Hago: each runs next to its code.
+
+*Vef* is *web*, and what is woven, in Norse.
+
+## A program
+
+A counter, whole:
+
+```haskell
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = page Page {start = 0, update, view}
+
+data Msg = Increment | Decrement
+
+update :: Msg -> Int -> Int
+update Increment count = count + 1
+update Decrement count = count - 1
+
+view :: Int -> Html Msg
+view count =
+  div []
+    [ button [onClick Decrement] [text "-"]
+    , div [] [text (show count)]
+    , button [onClick Increment] [text "+"]
+    ]
+```
+
+`update` and `view` are pure. After each message the view is made again, whole, and only what
+changed in it changes in the browser.
+
+## Doing things
+
+A program that does more than be seen says it with the model. `pageWith` takes an `update` that
+gives the next model and a list of commands, and the subscriptions, which are what it wants to be
+told of:
+
+```haskell
+main :: IO ()
+main = pageWith PageWith {start = (1, []), update, subscriptions = \_ -> [], view}
+
+update :: Msg -> Int -> (Int, [Cmd Msg])
+update msg face = case msg of
+  Roll -> (face, [perform (NewFace <$> randomRIO (1, 6))])
+  NewFace new -> (new, [])
+```
+
+**Any action is a command.** Elm has `Task`, `Random.Generator` and a `Cmd` for each library, since
+nothing in it does things; here `perform` takes an `IO` and gives its result back as a message. It
+runs on a thread of its own, so it can wait: for a server (`Vef.Http`), for a file that the user
+chooses (`Vef.File`), or with `threadDelay`.
+
+A subscription is there as long as `subscriptions` says so: a clock that stops is a model whose
+list is empty. `every 1000 Tick` gives the time, `onAnimationFrame` each frame, `onKeyDown` the
+keyboard.
+
+## What there is
+
+| Module | |
+| --- | --- |
+| `Vef` | `page`, `pageWith`, commands and subscriptions |
+| `Vef.Html`, `Vef.Svg` | the elements, their attributes and their events |
+| `Vef.Event`, `Vef.File` | what an event says, and the files a user gives |
+| `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)` |
+| `Vef.WebGL`, `Vef.Vector` | triangles, shaders and textures, and the matrices that move them |
+| `Vef.Playground` | pictures, animations and games with nothing to know of web pages |
+| `Vef.Tree` | how a page changes, as pure functions |
+
+## How it works
+
+`view` gives a value, and `diff` compares it with the last one and gives the list of changes, which
+is a value too. So the part of Vef where mistakes hide is tested with no browser: that the changes
+from any page to any other, once made, give the other.
+
+Nor are the functions of the view given to the browser. The page listens to each kind of event in
+one place; when one comes, the position of its element finds the function in the last view.
+
+## Using it
+
+Vef is a Hago package, so Go's tools bring it. It needs `hago` and Go:
+
+```sh
+go mod init example.com/counter
+go get github.com/Ragnagrok/vef
+go run github.com/Ragnagrok/vef/cmd/vef serve .
+```
+
+The last line builds the program in this directory, `Main.hgo`, and shows it at
+`http://localhost:8080`. With `web` in place of `serve` it leaves the page in a directory, to put
+on any server.
+
+Each page carries Go's runtime and collector, so it is much bigger than one of Elm's: nearly 1 MB
+on the way to the browser, compressed. Once there, it starts in a few hundredths of a second.

@@ -1,0 +1,333 @@
+-- Pictures, animations and games with nothing to know of web pages, as Elm's
+-- playground (evancz/elm-playground) has them.
+--
+--   main = picture [circle green 100 & moveUp 100, rectangle brown 40 200 & moveDown 80]
+--
+-- The picture fills the window. (0, 0) is in the middle, x grows to the right
+-- and y up, and each shape is made there and then moved. A shape covers those
+-- before it in the list.
+module Vef.Playground
+  ( picture, animation, game, (&)
+    -- shapes
+  , Shape, circle, oval, square, rectangle, triangle, pentagon, hexagon, octagon, polygon, image, words, group
+  , move, moveX, moveY, moveUp, moveDown, moveLeft, moveRight, scale, rotate, fade
+    -- time
+  , Time, spin, wave, zigzag
+    -- the computer
+  , Computer (..), Mouse (..), Keyboard (..), Screen (..), toX, toY, toXY, pressed
+    -- colours
+  , Color, rgb, color
+  , lightRed, red, darkRed, lightOrange, orange, darkOrange, lightYellow, yellow, darkYellow
+  , lightGreen, green, darkGreen, lightBlue, blue, darkBlue, lightPurple, purple, darkPurple
+  , lightBrown, brown, darkBrown, white, lightGray, gray, darkGray, lightCharcoal, charcoal, darkCharcoal, black
+    -- for tests
+  , computer, draw
+  ) where
+
+import qualified Data.Set as Set
+import Data.Set (Set)
+import Data.Time (diffSeconds, fromUnix)
+import Prelude hiding (words)
+import Vef
+import Vef.Event (key, pageX, pageY)
+import Vef.Html (style)
+import Vef.Number (shown)
+import qualified Vef.Svg as Svg
+import Vef.Svg (Html)
+
+-- A value and then what is done to it: circle green 100 & moveUp 100.
+infixl 1 &
+
+(&) :: a -> (a -> b) -> b
+x & f = f x
+
+-- Shapes -----------------------------------------------------------------------
+
+data Shape = Shape {x, y, angle, size, alpha :: Double, form :: Form}
+
+data Form
+  = Oval Color Double Double
+  | Rectangle Color Double Double
+  | Polygon Color [(Double, Double)]
+  | Image Double Double String
+  | Words Color String
+  | Group [Shape]
+
+shape :: Form -> Shape
+shape form = Shape {x = 0, y = 0, angle = 0, size = 1, alpha = 1, form}
+
+circle :: Color -> Double -> Shape
+circle c radius = oval c (2 * radius) (2 * radius)
+
+-- Its width and its height.
+oval, rectangle :: Color -> Double -> Double -> Shape
+oval c w h = shape (Oval c w h)
+rectangle c w h = shape (Rectangle c w h)
+
+square :: Color -> Double -> Shape
+square c side = rectangle c side side
+
+-- With all their sides the same, and their corners at this distance.
+triangle, pentagon, hexagon, octagon :: Color -> Double -> Shape
+triangle = regular 3
+pentagon = regular 5
+hexagon = regular 6
+octagon = regular 8
+
+regular :: Int -> Color -> Double -> Shape
+regular n c radius = polygon c [corner (fromIntegral i) | i <- [0 .. n - 1]]
+  where
+    corner i = let a = 2 * pi * (i / fromIntegral n + 0.25) in (radius * cos a, radius * sin a)
+
+polygon :: Color -> [(Double, Double)] -> Shape
+polygon c corners = shape (Polygon c corners)
+
+-- image width height url
+image :: Double -> Double -> String -> Shape
+image w h url = shape (Image w h url)
+
+words :: Color -> String -> Shape
+words c s = shape (Words c s)
+
+-- Several as one, to move or turn them together.
+group :: [Shape] -> Shape
+group shapes = shape (Group shapes)
+
+move :: Double -> Double -> Shape -> Shape
+move dx dy s = s {x = s.x + dx, y = s.y + dy}
+
+moveX, moveY, moveUp, moveDown, moveLeft, moveRight :: Double -> Shape -> Shape
+moveX n = move n 0
+moveY n = move 0 n
+moveUp n = move 0 n
+moveDown n = move 0 (negate n)
+moveLeft n = move (negate n) 0
+moveRight n = move n 0
+
+-- Twice as big is scale 2.
+scale :: Double -> Shape -> Shape
+scale n s = s {size = s.size * n}
+
+-- So many degrees, against the clock.
+rotate :: Double -> Shape -> Shape
+rotate n s = s {angle = s.angle + n}
+
+-- From 0, which is not seen, to 1.
+fade :: Double -> Shape -> Shape
+fade n s = s {alpha = n}
+
+-- Time -------------------------------------------------------------------------
+
+-- In seconds.
+type Time = Double
+
+-- The degrees of something that goes round in so many seconds.
+spin :: Double -> Time -> Double
+spin period time = 360 * part period time
+
+-- wave low high period goes from one to the other and back in so many seconds,
+-- slower at the ends; zigzag, always at the same speed.
+wave, zigzag :: Double -> Double -> Double -> Time -> Double
+wave low high period time = low + (high - low) * (1 + cos (2 * pi * part period time)) / 2
+zigzag low high period time = low + (high - low) * abs (2 * part period time - 1)
+
+-- How much of the period has gone by, from 0 to 1.
+part :: Double -> Time -> Double
+part period time = let turns = time / period in turns - fromIntegral (floor turns :: Int)
+
+-- The computer -----------------------------------------------------------------
+
+-- What a game can look at.
+data Computer = Computer {mouse :: Mouse, keyboard :: Keyboard, screen :: Screen, time :: Time}
+  deriving (Eq, Show)
+
+-- click is only true for one frame.
+data Mouse = Mouse {x, y :: Double, down, click :: Bool}
+  deriving (Eq, Show)
+
+data Keyboard = Keyboard {up, down, left, right, space, enter, shift, backspace :: Bool, keys :: Set String}
+  deriving (Eq, Show)
+
+-- top is half the height, and bottom the same below 0.
+data Screen = Screen {width, height, top, left, right, bottom :: Double}
+  deriving (Eq, Show)
+
+-- The arrows as numbers: toX is 1 with the right one held, -1 with the left
+-- one, and 0 with none or both. With toXY, a diagonal is not faster.
+toX, toY :: Keyboard -> Double
+toX k = held k.right - held k.left
+toY k = held k.up - held k.down
+
+toXY :: Keyboard -> (Double, Double)
+toXY k
+  | toX k /= 0 && toY k /= 0 = (toX k / sqrt 2, toY k / sqrt 2)
+  | otherwise = (toX k, toY k)
+
+held :: Bool -> Double
+held b = if b then 1 else 0
+
+-- Any key, by the browser's name: pressed "a" computer.keyboard.
+pressed :: String -> Keyboard -> Bool
+pressed k keyboard = Set.member k keyboard.keys
+
+-- A window of 600 by 600 where nothing is held.
+computer :: Computer
+computer = Computer {mouse = Mouse {x = 0, y = 0, down = False, click = False}, keyboard = nothingHeld, screen = toScreen 600 600, time = 0}
+
+nothingHeld :: Keyboard
+nothingHeld = Keyboard
+  { up = False, down = False, left = False, right = False, space = False, enter = False, shift = False, backspace = False
+  , keys = Set.empty
+  }
+
+toScreen :: Double -> Double -> Screen
+toScreen width height = Screen {width, height, top = height / 2, left = negate width / 2, right = width / 2, bottom = negate height / 2}
+
+setKey :: Bool -> String -> Keyboard -> Keyboard
+setKey on name k = case name of
+  "ArrowUp" -> k' {up = on}
+  "ArrowDown" -> k' {down = on}
+  "ArrowLeft" -> k' {left = on}
+  "ArrowRight" -> k' {right = on}
+  " " -> k' {space = on}
+  "Enter" -> k' {enter = on}
+  "Shift" -> k' {shift = on}
+  "Backspace" -> k' {backspace = on}
+  _ -> k'
+  where
+    k' = k {keys = (if on then Set.insert else Set.delete) name k.keys}
+
+-- Programs ---------------------------------------------------------------------
+
+-- Something that does not move.
+picture :: [Shape] -> IO ()
+picture shapes = game (\_ () -> shapes) (\_ () -> ()) ()
+
+-- Something that depends on the time.
+animation :: (Time -> [Shape]) -> IO ()
+animation view = game (\c () -> view c.time) (\_ () -> ()) ()
+
+-- game view update start: what a game remembers is of any type. update says
+-- the next one, some sixty times a second, and view how it is seen.
+game :: (Computer -> memory -> [Shape]) -> (Computer -> memory -> memory) -> memory -> IO ()
+game view update start = do
+  (width, height) <- windowSize
+  pageWith PageWith
+    { start = (Game {memory = start, computer = computer {screen = toScreen width height}, seen = True}, [])
+    , update = \msg g -> (step update msg g, [])
+    , subscriptions = subscriptions
+    , view = \g -> draw g.computer.screen (view g.computer g.memory)
+    }
+
+data Game memory = Game {memory :: memory, computer :: Computer, seen :: Bool}
+
+data Msg
+  = Frame Time
+  | Resized Double Double
+  | Key Bool String
+  | Moved Double Double
+  | Clicked
+  | Button Bool
+  | Seen Bool
+
+-- Nothing happens while the page is in another tab.
+subscriptions :: Game memory -> [Sub Msg]
+subscriptions g = onVisibilityChange Seen : if not g.seen then [] else
+  [ onAnimationFrame (\t -> Frame (diffSeconds t (fromUnix 0)))
+  , onResize Resized
+  , preventing (\e -> elem (key e) ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "]) (onKeyDown (Key True . key))
+  , onKeyUp (Key False . key)
+  , onPageMouseMove (\e -> Moved (pageX e) (pageY e))
+  , onPageMouseDown (\_ -> Button True)
+  , onPageMouseUp (\_ -> Button False)
+  , onPageClick (\_ -> Clicked)
+  ]
+
+step :: (Computer -> memory -> memory) -> Msg -> Game memory -> Game memory
+step update msg g = case msg of
+  Frame time ->
+    let now = c {time}
+     in g {memory = update now g.memory, computer = now {mouse.click = False}}
+  Resized w h -> g {computer = c {screen = toScreen w h}}
+  Key on name -> g {computer = c {keyboard = setKey on name c.keyboard}}
+  Moved x y -> g {computer = c {mouse.x = c.screen.left + x, mouse.y = c.screen.top - y}}
+  Clicked -> g {computer = c {mouse.click = True}}
+  Button down -> g {computer = c {mouse.down = down}}
+  Seen seen -> g {seen, computer = c {keyboard = nothingHeld, mouse.down = False, mouse.click = False}}
+  where
+    c = g.computer
+
+-- Drawing ----------------------------------------------------------------------
+
+-- The shapes as SVG, in a window of this size.
+draw :: Screen -> [Shape] -> Html msg
+draw s shapes = Svg.svg
+  [ Svg.viewBox s.left (negate s.top) s.width s.height
+  , style "position" "fixed", style "top" "0", style "left" "0", style "width" "100%", style "height" "100%"
+  ]
+  (map drawShape shapes)
+
+-- y grows down in SVG, and so do its angles.
+drawShape :: Shape -> Html msg
+drawShape s = case s.form of
+  Oval (Color c) w h -> Svg.ellipse (Svg.rx (w / 2) : Svg.ry (h / 2) : Svg.fill c : placed) []
+  Rectangle (Color c) w h -> Svg.rect (box w h ++ Svg.fill c : placed) []
+  Polygon (Color c) corners -> Svg.polygon (Svg.points [(a, negate b) | (a, b) <- corners] : Svg.fill c : placed) []
+  Image w h url -> Svg.image (box w h ++ Svg.href url : placed) []
+  Words (Color c) text -> Svg.text_ (Svg.textAnchor "middle" : Svg.dominantBaseline "central" : Svg.fill c : placed) [Svg.text text]
+  Group shapes -> Svg.g placed (map drawShape shapes)
+  where
+    box w h = [Svg.width w, Svg.height h, Svg.x (negate w / 2), Svg.y (negate h / 2)]
+    placed = Svg.transform (place s) : [Svg.opacity (max 0 (min 1 s.alpha)) | s.alpha /= 1]
+
+place :: Shape -> String
+place s = "translate(" ++ shown s.x ++ "," ++ shown (negate s.y) ++ ")"
+  ++ (if s.angle == 0 then "" else " rotate(" ++ shown (negate s.angle) ++ ")")
+  ++ (if s.size == 1 then "" else " scale(" ++ shown s.size ++ ")")
+
+-- Colours ----------------------------------------------------------------------
+
+newtype Color = Color String deriving (Eq, Show)
+
+-- From 0 to 255 each.
+rgb :: Int -> Int -> Int -> Color
+rgb r g b = Color ("rgb(" ++ show r ++ "," ++ show g ++ "," ++ show b ++ ")")
+
+-- As CSS writes it: "#edd400", "tomato".
+color :: String -> Color
+color s = Color s
+
+lightRed, red, darkRed, lightOrange, orange, darkOrange, lightYellow, yellow, darkYellow :: Color
+lightRed = Color "#ef2929"
+red = Color "#cc0000"
+darkRed = Color "#a40000"
+lightOrange = Color "#fcaf3e"
+orange = Color "#f57900"
+darkOrange = Color "#ce5c00"
+lightYellow = Color "#fce94f"
+yellow = Color "#edd400"
+darkYellow = Color "#c4a000"
+
+lightGreen, green, darkGreen, lightBlue, blue, darkBlue, lightPurple, purple, darkPurple :: Color
+lightGreen = Color "#8ae234"
+green = Color "#73d216"
+darkGreen = Color "#4e9a06"
+lightBlue = Color "#729fcf"
+blue = Color "#3465a4"
+darkBlue = Color "#204a87"
+lightPurple = Color "#ad7fa8"
+purple = Color "#75507b"
+darkPurple = Color "#5c3566"
+
+lightBrown, brown, darkBrown, white, lightGray, gray, darkGray, lightCharcoal, charcoal, darkCharcoal, black :: Color
+lightBrown = Color "#e9b96e"
+brown = Color "#c17d11"
+darkBrown = Color "#8f5902"
+white = Color "#ffffff"
+lightGray = Color "#eeeeec"
+gray = Color "#d3d7cf"
+darkGray = Color "#babdb6"
+lightCharcoal = Color "#888a85"
+charcoal = Color "#555753"
+darkCharcoal = Color "#2e3436"
+black = Color "#000000"

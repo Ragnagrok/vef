@@ -1,0 +1,194 @@
+-- What a page is made of, as values, and what changes between two of them.
+-- Programs use Vef.Html, which makes them, and Vef, which shows them: this is
+-- for who writes a library on top, or wants to know how it works.
+--
+-- Nothing here touches the browser. diff says what to change, as data, and
+-- patch, which Vef.hgo has for the browser's page, is here for the values, so
+-- that a test can say that patch (diff old new) old is new.
+--
+-- The functions of a view, which make messages of events, are not given to
+-- the browser either. The page listens to each kind of event in one place, and
+-- when one comes handlers finds, in the last view, those of the element it
+-- happened on and of those around it.
+module Vef.Tree
+  ( Html (..), Space (..), Attribute (..), Property (..), How (..), Canvas
+  , Patch (..), diff, patch, handlers, listened, toString
+  ) where
+
+import Data.Encoding (escapeHtml)
+import Data.List (intercalate, nub, sortOn, tails)
+import Vef.Event (Event)
+
+-- A page or a part of it, whose events give messages of this type.
+data Html msg
+  = Text String
+  | Node Space String [Attribute msg] [Html msg]
+
+-- A circle of SVG is not HTML's element of that name.
+data Space = HtmlSpace | SvgSpace
+  deriving (Eq, Show)
+
+data Attribute msg
+  = Attribute String String -- as it is written in HTML; one of no name is none
+  | Style String String     -- one of CSS
+  | Property Property       -- what the user can change, and so is not only what the view said
+  | On String How (Event -> Maybe msg)
+  | Draw Int (Canvas -> IO ()) -- what paints a canvas, after each view
+
+data Property = Value String | Checked Bool
+  deriving (Eq, Show)
+
+-- Whether the browser does what it does by itself too (a form that is sent, a
+-- file that is opened when it is dropped), and the elements around hear of it.
+data How = How {prevent :: Bool, stop :: Bool}
+  deriving (Eq, Show)
+
+foreign import go type "github.com/Ragnagrok/vef/dom.Value" Canvas
+
+instance Functor Html where
+  fmap f = \case
+    Text s -> Text s
+    Node space tag attributes children -> Node space tag (map (fmap f) attributes) (map (fmap f) children)
+
+instance Functor Attribute where
+  fmap f = \case
+    On event how g -> On event how (\e -> fmap f (g e))
+    Attribute k v -> Attribute k v
+    Style k v -> Style k v
+    Property p -> Property p
+    Draw n draw -> Draw n draw
+
+-- Changes ----------------------------------------------------------------------
+
+-- One change of an element, or those of one of its children.
+data Patch msg
+  = Replace (Html msg)
+  | SetText String
+  | SetAttribute String String | RemoveAttribute String
+  | SetStyle String String | RemoveStyle String
+  | SetProperty Property | RemoveProperty Property
+  | Redraw (Canvas -> IO ())
+  | Append [Html msg]
+  | Keep Int -- the first n children, and no more
+  | Child Int [Patch msg]
+
+-- What turns the first into the second. Children are compared by their
+-- position, so one put in front of a long list changes them all.
+diff :: Html msg -> Html msg -> [Patch msg]
+diff (Text a) (Text b) = if a == b then [] else [SetText b]
+diff (Node s t as cs) (Node s' t' as' cs')
+  | s == s' && t == t' = attributeChanges as as' ++ childChanges 0 cs cs'
+diff _ new = [Replace new]
+
+childChanges :: Int -> [Html msg] -> [Html msg] -> [Patch msg]
+childChanges i (c : cs) (c' : cs') = case diff c c' of
+  [] -> childChanges (i + 1) cs cs'
+  changes -> Child i changes : childChanges (i + 1) cs cs'
+childChanges _ [] [] = []
+childChanges _ [] new = [Append new]
+childChanges i _ [] = [Keep i]
+
+-- A property is set every time, since the user may have changed it: the
+-- browser is only told if what it has is something else.
+attributeChanges :: [Attribute msg] -> [Attribute msg] -> [Patch msg]
+attributeChanges old new = concatMap set new ++ concatMap remove old
+  where
+    set = \case
+      Attribute "" _ -> []
+      -- of one that is there twice, the last is what counts
+      Attribute k v | lookupAttribute k new == Just v && lookupAttribute k old /= Just v -> [SetAttribute k v]
+      Style k v | lookupStyle k new == Just v && lookupStyle k old /= Just v -> [SetStyle k v]
+      Property p -> [SetProperty p]
+      Draw _ draw -> [Redraw draw]
+      _ -> []
+    remove = \case
+      Attribute "" _ -> []
+      Attribute k _ | lookupAttribute k new == Nothing -> [RemoveAttribute k]
+      Style k _ | lookupStyle k new == Nothing -> [RemoveStyle k]
+      Property q | not (any (sameProperty q) new) -> [RemoveProperty q]
+      _ -> []
+
+sameProperty :: Property -> Attribute msg -> Bool
+sameProperty (Value _) (Property (Value _)) = True
+sameProperty (Checked _) (Property (Checked _)) = True
+sameProperty _ _ = False
+
+-- The last one, if it is there twice.
+lookupAttribute, lookupStyle :: String -> [Attribute msg] -> Maybe String
+lookupAttribute k as = foldl (\found -> \case Attribute k' v | k' == k -> Just v; _ -> found) Nothing as
+lookupStyle k as = foldl (\found -> \case Style k' v | k' == k -> Just v; _ -> found) Nothing as
+
+-- The changes, made.
+patch :: [Patch msg] -> Html msg -> Html msg
+patch changes html = foldl (flip change) html changes
+
+change :: Patch msg -> Html msg -> Html msg
+change (Replace new) _ = new
+change (SetText s) _ = Text s
+change _ (Text s) = Text s
+change p (Node space tag as cs) = case p of
+  SetAttribute k v -> Node space tag (without k ++ [Attribute k v]) cs
+  RemoveAttribute k -> Node space tag (without k) cs
+  SetStyle k v -> Node space tag (withoutStyle k ++ [Style k v]) cs
+  RemoveStyle k -> Node space tag (withoutStyle k) cs
+  SetProperty q -> Node space tag (filter (not . sameProperty q) as ++ [Property q]) cs
+  RemoveProperty q -> Node space tag (filter (not . sameProperty q) as) cs
+  Append new -> Node space tag as (cs ++ new)
+  Keep n -> Node space tag as (take n cs)
+  Child i changes -> Node space tag as [if j == i then patch changes c else c | (j, c) <- zip [0 ..] cs]
+  _ -> Node space tag as cs
+  where
+    without k = filter (\case Attribute k' _ -> k' /= k; _ -> True) as
+    withoutStyle k = filter (\case Style k' _ -> k' /= k; _ -> True) as
+
+-- Events -----------------------------------------------------------------------
+
+-- Those that hear an event of this name, from the element at this path (the
+-- position of each child, from the root) to the root. One that does not bubble
+-- is only heard by the element it is of.
+handlers :: String -> Bool -> [Int] -> Html msg -> [(How, Event -> Maybe msg)]
+handlers event bubbles path html = case html of
+  Text _ -> []
+  Node _ _ as cs -> case path of
+    [] -> own as
+    i : rest -> concatMap (handlers event bubbles rest) (take 1 (drop i cs)) ++ (if bubbles then own as else [])
+  where
+    own as = [(how, f) | On event' how f <- as, event' == event]
+
+-- The names of the events that a view hears.
+listened :: Html msg -> [String]
+listened html = nub (go html)
+  where
+    go = \case
+      Text _ -> []
+      Node _ _ as cs -> [event | On event _ _ <- as] ++ concatMap go cs
+
+-- As text ----------------------------------------------------------------------
+
+-- The page as HTML, for a test, or for a server to send.
+toString :: Html msg -> String
+toString = \case
+  Text s -> escapeHtml s
+  Node _ tag as cs
+    | elem tag ["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] -> open
+    | otherwise -> open ++ mconcat (map toString cs) ++ "</" ++ tag ++ ">"
+    where
+      open = "<" ++ tag ++ mconcat [" " ++ k ++ "=\"" ++ escapeHtml v ++ "\"" | (k, v) <- written as] ++ ">"
+
+-- The last of each.
+properties :: [Attribute msg] -> [Property]
+properties as = [p | (Property p, rest) <- zip as (tails (drop 1 as)), not (any (sameProperty p) rest)]
+
+-- Each attribute once, in order of name, and the styles in one, in theirs: so
+-- border is before border-color, which says more.
+written :: [Attribute msg] -> [(String, String)]
+written as = sortOn fst (own ++ styles)
+  where
+    own = last' ([(k, v) | Attribute k v <- as, k /= ""] ++ concatMap shown (properties as))
+    shown = \case
+      Value v -> [("value", v)]
+      Checked on -> [("checked", "") | on]
+    styles = case sortOn fst (last' [(k, v) | Style k v <- as]) of
+      [] -> []
+      kvs -> [("style", intercalate "; " [k ++ ": " ++ v | (k, v) <- kvs])]
+    last' = foldr (\(k, v) rest -> if any ((== k) . fst) rest then rest else (k, v) : rest) []

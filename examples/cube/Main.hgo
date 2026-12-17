@@ -1,0 +1,78 @@
+-- A cube with a colour on each side, turning.
+import Vef
+import Vef.Html (Html, height, style, width)
+import Vef.Vector
+import Vef.WebGL
+
+main :: IO ()
+main = pageWith PageWith
+  { start = (0, [])
+  , update = \(Passed ms) angle -> (angle + ms / 5000, [])
+  , subscriptions = \_ -> [onAnimationFrameDelta Passed]
+  , view
+  }
+
+newtype Msg = Passed Double
+
+view :: Double -> Html Msg
+view angle =
+  toHtml [width 400, height 400, style "display" "block"]
+    [entity vertexShader fragmentShader cube (uniforms angle)]
+
+uniforms :: Double -> [Uniform]
+uniforms angle =
+  [ matrix "rotation" (rotation (3 * angle) j <.> rotation (2 * angle) i)
+  , matrix "perspective" (perspective 45 1 0.01 100)
+  , matrix "camera" (lookAt (Vec3 0 0 5) (Vec3 0 0 0) j)
+  ]
+
+data Vertex = Vertex {color, position :: Vec3}
+
+-- The corners are named by where they are: right or left, front or back, top
+-- or bottom.
+cube :: Mesh
+cube = triangles [vector3 "position" (.position), vector3 "color" (.color)] $ concat
+  [ face (Vec3 115 210 22) rft rfb rbb rbt -- green
+  , face (Vec3 52 101 164) rft rfb lfb lft -- blue
+  , face (Vec3 237 212 0) rft lft lbt rbt -- yellow
+  , face (Vec3 204 0 0) rfb lfb lbb rbb -- red
+  , face (Vec3 117 80 123) lft lfb lbb lbt -- purple
+  , face (Vec3 245 121 0) rbt rbb lbb lbt -- orange
+  ]
+  where
+    rft = Vec3 1 1 1
+    lft = Vec3 (-1) 1 1
+    lbt = Vec3 (-1) (-1) 1
+    rbt = Vec3 1 (-1) 1
+    rbb = Vec3 1 (-1) (-1)
+    rfb = Vec3 1 1 (-1)
+    lfb = Vec3 (-1) 1 (-1)
+    lbb = Vec3 (-1) (-1) (-1)
+
+face :: Vec3 -> Vec3 -> Vec3 -> Vec3 -> Vec3 -> [(Vertex, Vertex, Vertex)]
+face color a b c d = [(vertex a, vertex b, vertex c), (vertex c, vertex d, vertex a)]
+  where
+    vertex position = Vertex {color = scale (1 / 255) color, position}
+
+vertexShader :: String
+vertexShader = """
+  attribute vec3 position;
+  attribute vec3 color;
+  uniform mat4 perspective;
+  uniform mat4 camera;
+  uniform mat4 rotation;
+  varying vec3 vcolor;
+  void main () {
+    gl_Position = perspective * camera * rotation * vec4(position, 1.0);
+    vcolor = color;
+  }
+  """
+
+fragmentShader :: String
+fragmentShader = """
+  precision mediump float;
+  varying vec3 vcolor;
+  void main () {
+    gl_FragColor = 0.8 * vec4(vcolor, 1.0);
+  }
+  """

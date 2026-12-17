@@ -1,0 +1,151 @@
+-- Walk around a wooden crate with the arrow keys, and jump with the space bar.
+import Prelude hiding (div)
+import Vef
+import Vef.Event (key)
+import Vef.Html (Html, div, height, p, style, text, width)
+import Vef.Vector
+import Vef.WebGL
+
+main :: IO ()
+main = pageWith PageWith
+  { start =
+      ( Model {keys = noKeys, width = 400, height = 400, person = Person (Vec3 0 eyeLevel (-10)) (Vec3 0 0 0), wood = Nothing}
+      , [perform (GotTexture <$> loadTexture "wood.png"), perform (uncurry Resized <$> windowSize)]
+      )
+  , update = \msg model -> (update msg model, [])
+  , subscriptions = \_ ->
+      [ onResize Resized
+      , onKeyUp (KeyChanged False . key)
+      , preventing (\_ -> True) (onKeyDown (KeyChanged True . key))
+      , onAnimationFrameDelta Passed
+      , onVisibilityChange (\_ -> VisibilityChanged)
+      ]
+  , view
+  }
+
+data Model = Model {keys :: Keys, width, height :: Double, person :: Person, wood :: Maybe Texture}
+
+data Keys = Keys {up, left, down, right, space :: Bool}
+
+data Person = Person {position, velocity :: Vec3}
+
+eyeLevel :: Double
+eyeLevel = 2
+
+noKeys :: Keys
+noKeys = Keys {up = False, left = False, down = False, right = False, space = False}
+
+-- Update -------------------------------------------------------------------------
+
+data Msg
+  = GotTexture (Either String Texture)
+  | KeyChanged Bool String
+  | Passed Double
+  | Resized Double Double
+  | VisibilityChanged
+
+update :: Msg -> Model -> Model
+update msg model = case msg of
+  GotTexture result -> model {wood = either (const Nothing) Just result}
+  KeyChanged held name -> model {keys = setKey held name model.keys}
+  Passed ms -> model {person = move ms model.keys model.person}
+  Resized width height -> model {width, height}
+  VisibilityChanged -> model {keys = noKeys}
+
+setKey :: Bool -> String -> Keys -> Keys
+setKey held name keys = case name of
+  " " -> keys {space = held}
+  "ArrowUp" -> keys {up = held}
+  "ArrowLeft" -> keys {left = held}
+  "ArrowDown" -> keys {down = held}
+  "ArrowRight" -> keys {right = held}
+  _ -> keys
+
+-- Down to the ground, and no further.
+move :: Double -> Keys -> Person -> Person
+move ms keys person
+  | position.y < eyeLevel = Person {position = position {y = eyeLevel}, velocity = velocity {y = 0}}
+  | otherwise = Person {position, velocity}
+  where
+    velocity = faster ms keys person
+    position = person.position + scale (ms / 500) velocity
+
+-- In the air, only the weight counts.
+faster :: Double -> Keys -> Person -> Vec3
+faster ms keys person
+  | person.position.y > eyeLevel = person.velocity {y = person.velocity.y - ms / 250}
+  | otherwise = Vec3 (toward keys.left keys.right) (if keys.space then 2 else 0) (toward keys.up keys.down)
+  where
+    toward positive negative = (if positive then 1 else 0) - (if negative then 1 else 0)
+
+-- View ---------------------------------------------------------------------------
+
+view :: Model -> Html Msg
+view model =
+  div
+    [ style "position" "absolute", style "left" "0", style "top" "0"
+    , style "width" (show model.width ++ "px"), style "height" (show model.height ++ "px")
+    ]
+    [ toHtmlWith [clearColor 1 1 1 1]
+        [style "display" "block", width model.width, height model.height]
+        [entity vertexShader fragmentShader crate [matrix "perspective" (camera model), texture "wood" wood] | Just wood <- [model.wood]]
+    , instructions
+    ]
+
+camera :: Model -> Mat4
+camera model = perspective 45 (model.width / model.height) 0.01 100 <.> lookAt eye (eye + k) j
+  where
+    eye = model.person.position
+
+instructions :: Html msg
+instructions =
+  div
+    [ style "position" "absolute", style "font-family" "monospace", style "text-align" "center"
+    , style "left" "20px", style "right" "20px", style "top" "20px"
+    ]
+    [ p [] [text "Walk around with a first person perspective."]
+    , p [] [text "Arrows keys to move, space bar to jump."]
+    ]
+
+-- The crate ----------------------------------------------------------------------
+
+data Vertex = Vertex {position :: Vec3, coord :: Vec2}
+
+crate :: Mesh
+crate = triangles [vector3 "position" (.position), vector2 "coord" (.coord)]
+  (concatMap turned [(0, 0), (90, 0), (180, 0), (270, 0), (0, 90), (0, -90)])
+
+turned :: (Double, Double) -> [(Vertex, Vertex, Vertex)]
+turned (aroundY, aroundX) = [(turn a, turn b, turn c) | (a, b, c) <- square]
+  where
+    turn v = v {position = transform (rotation (degrees aroundY) j <.> rotation (degrees aroundX) i) v.position}
+
+square :: [(Vertex, Vertex, Vertex)]
+square = [(topLeft, topRight, bottomLeft), (bottomLeft, topRight, bottomRight)]
+  where
+    topLeft = Vertex (Vec3 (-1) 1 1) (Vec2 0 1)
+    topRight = Vertex (Vec3 1 1 1) (Vec2 1 1)
+    bottomLeft = Vertex (Vec3 (-1) (-1) 1) (Vec2 0 0)
+    bottomRight = Vertex (Vec3 1 (-1) 1) (Vec2 1 0)
+
+vertexShader :: String
+vertexShader = """
+  attribute vec3 position;
+  attribute vec2 coord;
+  uniform mat4 perspective;
+  varying vec2 vcoord;
+  void main () {
+    gl_Position = perspective * vec4(position, 1.0);
+    vcoord = coord;
+  }
+  """
+
+fragmentShader :: String
+fragmentShader = """
+  precision mediump float;
+  uniform sampler2D wood;
+  varying vec2 vcoord;
+  void main () {
+    gl_FragColor = texture2D(wood, vcoord);
+  }
+  """

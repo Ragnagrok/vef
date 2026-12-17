@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VEF_TITLE</title>
+<script src="wasm_exec.js"></script>
+<script>
+const go = new Go();
+WebAssembly.instantiateStreaming(fetch("page.wasm"), go.importObject).then(
+  (page) => go.run(page.instance),
+  (why) => { document.body.textContent = "The page could not start: " + why; });
+</script>
+</head>
+<body>
+<div id="vef"></div>
+</body>
+</html>

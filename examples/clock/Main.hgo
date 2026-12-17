@@ -1,0 +1,35 @@
+-- Show an analog clock.
+import Data.Time
+import Vef
+import Vef.Svg
+
+main :: IO ()
+main = pageWith PageWith
+  { start = (fromUnix 0, [perform (Tick <$> getCurrentTime)])
+  , update = \(Tick now) _ -> (now, [])
+  , subscriptions = \_ -> [every 1000 Tick]
+  , view
+  }
+
+newtype Msg = Tick Time
+
+view :: Time -> Html Msg
+view time =
+  svg [viewBox 0 0 400 400, width 400, height 400]
+    [ circle [cx 200, cy 200, r 120, fill "#1293D8"] []
+    , hand 6 60 (fromIntegral (hour now) / 12)
+    , hand 6 90 (fromIntegral (minute now) / 60)
+    , hand 3 90 (fromIntegral (second now) / 60)
+    ]
+  where
+    now = local time
+
+hand :: Double -> Double -> Double -> Html msg
+hand thickness len turns =
+  line
+    [ x1 200, y1 200, x2 (200 + len * cos t), y2 (200 + len * sin t)
+    , stroke "white", strokeWidth thickness, strokeLinecap "round"
+    ]
+    []
+  where
+    t = 2 * pi * (turns - 0.25)

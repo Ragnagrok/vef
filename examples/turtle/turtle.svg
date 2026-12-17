@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<g fill="#8fbf5a" stroke="#4c7a2a" stroke-width="2"><ellipse cx="68" cy="22" rx="14" ry="7" transform="rotate(-32 68 22)"/><ellipse cx="68" cy="74" rx="14" ry="7" transform="rotate(32 68 74)"/><ellipse cx="24" cy="25" rx="11" ry="6" transform="rotate(35 24 25)"/><ellipse cx="24" cy="71" rx="11" ry="6" transform="rotate(-35 24 71)"/><path d="M14 48 l-10 -4 v8 z"/><ellipse cx="82" cy="48" rx="12" ry="9"/></g>
+<circle cx="87" cy="44" r="1.800" fill="#1f2f14"/><circle cx="87" cy="52" r="1.800" fill="#1f2f14"/>
+<ellipse cx="45" cy="48" rx="33" ry="27" fill="#a8652c" stroke="#5b3313" stroke-width="3"/>
+<g fill="#c98a45" stroke="#5b3313" stroke-width="2"><path d="M45 34 l12 7 v14 l-12 7 l-12 -7 v-14 z"/><path d="M60 41 l13 -5 q4 12 0 24 l-13 -5 z"/><path d="M30 41 l-13 -4 q-4 11 0 22 l13 -4 z"/><path d="M46.500 31 v-8 q14 0 24 10 l-12 5 z"/><path d="M43.500 31 v-8 q-14 0 -23 11 l11 4 z"/><path d="M46.500 65 v8 q14 0 24 -10 l-12 -5 z"/><path d="M43.500 65 v8 q-14 0 -23 -11 l11 -4 z"/></g>
+</svg>

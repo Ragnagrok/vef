@@ -1,0 +1,8 @@
+-- Create pictures from simple shapes. Like a tree!
+import Vef.Playground
+
+main :: IO ()
+main = picture
+  [ rectangle brown 40 200 & moveDown 80
+  , circle green 100 & moveUp 100
+  ]

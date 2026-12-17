@@ -1,0 +1,17 @@
+-- Show a digital clock.
+import Data.Time
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = pageWith PageWith
+  { start = (Nothing, [perform (Tick <$> getCurrentTime)])
+  , update = \(Tick now) _ -> (Just now, [])
+  , subscriptions = \_ -> [every 1000 Tick]
+  , view
+  }
+
+newtype Msg = Tick Time
+
+view :: Maybe Time -> Html Msg
+view now = h1 [] [text (maybe "" (format "15:04:05" . local) now)]

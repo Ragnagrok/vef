@@ -1,0 +1,4 @@
+-- Numbers as a page wants them: 400 and not 400.0.
+module Vef.Number (shown) where
+
+foreign import go "github.com/Ragnagrok/vef/dom.Shown" shown :: Double -> String

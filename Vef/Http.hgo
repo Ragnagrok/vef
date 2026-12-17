@@ -1,0 +1,48 @@
+-- Asks a server, through the browser's fetch: small, where Network.HTTP would
+-- put Go's whole client in the page. These wait for the answer, so they are
+-- for a command:
+--
+--   perform (GotText <$> get "book.txt")
+--
+-- A browser only lets a page read what its own server has, and what others say
+-- that any page may.
+module Vef.Http (Error (..), get, getJson, post, postJson) where
+
+import Data.Json (FromJson, ToJson, decode, encode)
+
+data Error
+  = NoAnswer String      -- there is no network, or the page may not read it
+  | BadStatus Int String -- an answer that is not a 2xx, with its body
+  | BadBody String       -- an answer that is not the JSON that was expected, and why
+  deriving (Eq, Show)
+
+get :: String -> IO (Either Error String)
+get url = send "GET" url "" ""
+
+-- The answer as a value (Data.Json).
+getJson :: FromJson a => String -> IO (Either Error a)
+getJson url = (>>= read') <$> get url
+
+-- post url contentType body
+post :: String -> String -> String -> IO (Either Error String)
+post url contentType body = send "POST" url contentType body
+
+postJson :: (ToJson a, FromJson b) => String -> a -> IO (Either Error b)
+postJson url x = (>>= read') <$> post url "application/json" (encode x)
+
+read' :: FromJson a => String -> Either Error a
+read' body = either (Left . BadBody) Right (decode body)
+
+send :: String -> String -> String -> String -> IO (Either Error String)
+send method url contentType body = do
+  answer <- goFetch method url contentType body
+  pure $ case answer of
+    Left why -> Left (NoAnswer why)
+    Right r
+      | goStatus r >= 200 && goStatus r < 300 -> Right (goBody r)
+      | otherwise -> Left (BadStatus (goStatus r) (goBody r))
+
+foreign import go type "github.com/Ragnagrok/vef/dom.Response" Response
+foreign import go "github.com/Ragnagrok/vef/dom.Fetch" goFetch :: String -> String -> String -> String -> IO (Either String Response)
+foreign import go ".Status" goStatus :: Response -> Int
+foreign import go ".Body" goBody :: Response -> String

@@ -1,0 +1,99 @@
+-- Drawings inside the page, in SVG.
+--
+--   svg [viewBox 0 0 400 400, width 400, height 400]
+--     [ circle [cx 50, cy 50, r 40, fill "red"] []
+--     , line [x1 20, y1 200, x2 200, y2 20, stroke "blue", strokeWidth 10] []
+--     ]
+--
+-- Where SVG takes a number, so do these. The events and the attributes that
+-- HTML has too (class_, style, width, onClick...) are Vef.Html's.
+module Vef.Svg
+  ( Html, Attribute, text, svg, element
+  , g, circle, ellipse, rect, line, polyline, polygon, path, text_, tspan, image, use, defs
+  , linearGradient, radialGradient, stop, clipPath, mask, title_
+  , viewBox, x, y, cx, cy, r, rx, ry, x1, y1, x2, y2, dx, dy, points, d, width, height
+  , fill, stroke, strokeWidth, strokeLinecap, strokeLinejoin, strokeDasharray, opacity, fillOpacity
+  , transform, textAnchor, dominantBaseline, fontSize, fontFamily, offset, stopColor, href
+  ) where
+
+import Data.List (intercalate)
+import Vef.Html (Html, Attribute, attribute, height, href, text, width)
+import Vef.Number (shown)
+import Vef.Tree
+
+-- The drawing, which goes among the elements of HTML.
+svg :: [Attribute msg] -> [Html msg] -> Html msg
+svg = element "svg"
+
+-- An element of SVG by its name.
+element :: String -> [Attribute msg] -> [Html msg] -> Html msg
+element tag attributes children = Node SvgSpace tag attributes children
+
+g, circle, ellipse, rect, line, polyline, polygon, path, text_, tspan, image, use, defs, linearGradient, radialGradient, stop, clipPath, mask, title_
+  :: [Attribute msg] -> [Html msg] -> Html msg
+g = element "g"
+circle = element "circle"
+ellipse = element "ellipse"
+rect = element "rect"
+line = element "line"
+polyline = element "polyline"
+polygon = element "polygon"
+path = element "path"
+text_ = element "text"
+tspan = element "tspan"
+image = element "image"
+use = element "use"
+defs = element "defs"
+linearGradient = element "linearGradient"
+radialGradient = element "radialGradient"
+stop = element "stop"
+clipPath = element "clipPath"
+mask = element "mask"
+title_ = element "title"
+
+-- The corner, the width and the height of what is seen.
+viewBox :: Double -> Double -> Double -> Double -> Attribute msg
+viewBox left top w h = attribute "viewBox" (unwords (map shown [left, top, w, h]))
+
+number :: String -> Double -> Attribute msg
+number k n = attribute k (shown n)
+
+x, y, cx, cy, r, rx, ry, x1, y1, x2, y2, dx, dy, strokeWidth, opacity, fillOpacity, fontSize :: Double -> Attribute msg
+x = number "x"
+y = number "y"
+cx = number "cx"
+cy = number "cy"
+r = number "r"
+rx = number "rx"
+ry = number "ry"
+x1 = number "x1"
+y1 = number "y1"
+x2 = number "x2"
+y2 = number "y2"
+dx = number "dx"
+dy = number "dy"
+strokeWidth = number "stroke-width"
+opacity = number "opacity"
+fillOpacity = number "fill-opacity"
+fontSize = number "font-size"
+
+-- Of a polyline or a polygon.
+points :: [(Double, Double)] -> Attribute msg
+points ps = attribute "points" (unwords [shown a ++ "," ++ shown b | (a, b) <- ps])
+
+strokeDasharray :: [Double] -> Attribute msg
+strokeDasharray ns = attribute "stroke-dasharray" (intercalate "," (map shown ns))
+
+d, fill, stroke, strokeLinecap, strokeLinejoin, transform, textAnchor, dominantBaseline, fontFamily, offset, stopColor
+  :: String -> Attribute msg
+d = attribute "d"
+fill = attribute "fill"
+stroke = attribute "stroke"
+strokeLinecap = attribute "stroke-linecap"
+strokeLinejoin = attribute "stroke-linejoin"
+transform = attribute "transform"
+textAnchor = attribute "text-anchor"
+dominantBaseline = attribute "dominant-baseline"
+fontFamily = attribute "font-family"
+offset = attribute "offset"
+stopColor = attribute "stop-color"

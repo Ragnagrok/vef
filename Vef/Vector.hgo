@@ -1,0 +1,123 @@
+-- Points, directions and the matrices that move them, for Vef.WebGL.
+module Vef.Vector
+  ( Vec2 (..), Vec3 (..), scale, dot, cross, norm, normalize, i, j, k
+  , Mat4, identity, (<.>), transform, perspective, lookAt, rotation, translation, scaling, entries
+  , degrees
+  ) where
+
+data Vec2 = Vec2 {x, y :: Double} deriving (Eq, Show)
+
+data Vec3 = Vec3 {x, y, z :: Double} deriving (Eq, Show)
+
+-- Each by each.
+instance Num Vec3 where
+  a + b = Vec3 (a.x + b.x) (a.y + b.y) (a.z + b.z)
+  a - b = Vec3 (a.x - b.x) (a.y - b.y) (a.z - b.z)
+  a * b = Vec3 (a.x * b.x) (a.y * b.y) (a.z * b.z)
+  negate a = Vec3 (negate a.x) (negate a.y) (negate a.z)
+  fromInteger n = let a = fromInteger n in Vec3 a a a
+
+scale :: Double -> Vec3 -> Vec3
+scale n a = Vec3 (n * a.x) (n * a.y) (n * a.z)
+
+dot :: Vec3 -> Vec3 -> Double
+dot a b = a.x * b.x + a.y * b.y + a.z * b.z
+
+cross :: Vec3 -> Vec3 -> Vec3
+cross a b = Vec3 (a.y * b.z - a.z * b.y) (a.z * b.x - a.x * b.z) (a.x * b.y - a.y * b.x)
+
+norm :: Vec3 -> Double
+norm a = sqrt (dot a a)
+
+-- The same direction, with length 1.
+normalize :: Vec3 -> Vec3
+normalize a = scale (1 / norm a) a
+
+-- The directions of the axes.
+i, j, k :: Vec3
+i = Vec3 1 0 0
+j = Vec3 0 1 0
+k = Vec3 0 0 1
+
+-- Degrees, in the radians that these functions take.
+degrees :: Double -> Double
+degrees n = n * pi / 180
+
+-- A matrix of 4 by 4, by columns, as WebGL takes them: where each axis goes,
+-- and the origin.
+data Mat4 = Mat4 {a, b, c, o :: Column} deriving (Eq, Show)
+
+data Column = Column {p, q, r, s :: Double} deriving (Eq, Show)
+
+infixl 7 <.>
+
+-- (m <.> n) does what n does and then what m does.
+(<.>) :: Mat4 -> Mat4 -> Mat4
+m <.> n = Mat4 (times m n.a) (times m n.b) (times m n.c) (times m n.o)
+
+times :: Mat4 -> Column -> Column
+times m v = Column (row (.p)) (row (.q)) (row (.r)) (row (.s))
+  where
+    row f = f m.a * v.p + f m.b * v.q + f m.c * v.r + f m.o * v.s
+
+-- A point, moved.
+transform :: Mat4 -> Vec3 -> Vec3
+transform m v =
+  let moved = times m (Column v.x v.y v.z 1)
+   in Vec3 (moved.p / moved.s) (moved.q / moved.s) (moved.r / moved.s)
+
+identity :: Mat4
+identity = axes i j k
+
+-- Where the axes go.
+axes :: Vec3 -> Vec3 -> Vec3 -> Mat4
+axes u v w = Mat4 (column u) (column v) (column w) (Column 0 0 0 1)
+
+column :: Vec3 -> Column
+column v = Column v.x v.y v.z 0
+
+translation :: Vec3 -> Mat4
+translation v = identity {o = Column v.x v.y v.z 1}
+
+scaling :: Vec3 -> Mat4
+scaling v = axes (scale v.x i) (scale v.y j) (scale v.z k)
+
+-- Around an axis, so many radians.
+rotation :: Double -> Vec3 -> Mat4
+rotation angle axis = axes
+  (Vec3 (u.x * u.x * t + co) (u.y * u.x * t + u.z * si) (u.z * u.x * t - u.y * si))
+  (Vec3 (u.x * u.y * t - u.z * si) (u.y * u.y * t + co) (u.z * u.y * t + u.x * si))
+  (Vec3 (u.x * u.z * t + u.y * si) (u.y * u.z * t - u.x * si) (u.z * u.z * t + co))
+  where
+    u = normalize axis
+    co = cos angle
+    si = sin angle
+    t = 1 - co
+
+-- perspective angle aspect near far: what is far is smaller. The angle is how
+-- much is seen from top to bottom, in degrees, and aspect the width over the
+-- height; what is nearer than near or farther than far is not seen.
+perspective :: Double -> Double -> Double -> Double -> Mat4
+perspective angle aspect near far = Mat4
+  (Column (f / aspect) 0 0 0)
+  (Column 0 f 0 0)
+  (Column 0 0 ((far + near) / (near - far)) (-1))
+  (Column 0 0 (2 * far * near / (near - far)) 0)
+  where
+    f = 1 / tan (degrees angle / 2)
+
+-- lookAt eye at up: from where, to where, and what direction is up.
+lookAt :: Vec3 -> Vec3 -> Vec3 -> Mat4
+lookAt eye at up = Mat4
+  (Column u.x v.x w.x 0)
+  (Column u.y v.y w.y 0)
+  (Column u.z v.z w.z 0)
+  (Column (negate (dot u eye)) (negate (dot v eye)) (negate (dot w eye)) 1)
+  where
+    w = normalize (eye - at)
+    u = normalize (cross up w)
+    v = cross w u
+
+-- The sixteen numbers, column by column.
+entries :: Mat4 -> [Double]
+entries m = concat [[e.p, e.q, e.r, e.s] | e <- [m.a, m.b, m.c, m.o]]

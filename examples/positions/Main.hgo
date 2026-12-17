@@ -1,0 +1,29 @@
+-- A button that moves to random positions when pressed.
+import System.Random
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = pageWith PageWith {start = ((100, 100), []), update, subscriptions = \_ -> [], view}
+
+type Position = (Int, Int)
+
+data Msg = Clicked | NewPosition Position
+
+update :: Msg -> Position -> (Position, [Cmd Msg])
+update msg position = case msg of
+  Clicked -> (position, [perform (NewPosition <$> anywhere)])
+  NewPosition new -> (new, [])
+
+anywhere :: IO Position
+anywhere = (,) <$> randomRIO (50, 350) <*> randomRIO (50, 350)
+
+view :: Position -> Html Msg
+view (left, top) =
+  button
+    [ style "position" "absolute"
+    , style "left" (show left ++ "px")
+    , style "top" (show top ++ "px")
+    , onClick Clicked
+    ]
+    [text "Click me!"]

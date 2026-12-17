@@ -1,0 +1,55 @@
+-- Press a button to send a GET request for random quotes.
+import Data.Json
+import Prelude hiding (div)
+import System.Random
+import Vef
+import Vef.Html
+import qualified Vef.Http as Http
+
+main :: IO ()
+main = pageWith PageWith {start = (Loading, [another]), update, subscriptions = \_ -> [], view}
+
+data Model = Failure | Loading | Success Quote
+
+data Quote = Quote {quote, source, author :: String, year :: Int}
+  deriving (FromJson)
+
+data Msg = MorePlease | GotQuote (Either Http.Error Quote)
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update msg _ = case msg of
+  MorePlease -> (Loading, [another])
+  GotQuote (Right q) -> (Success q, [])
+  GotQuote (Left _) -> (Failure, [])
+
+-- A command is any action: this one chooses a quote and then asks for it.
+another :: Cmd Msg
+another = perform $ do
+  n <- randomRIO (1, 8 :: Int)
+  GotQuote <$> Http.getJson ("quotes/" ++ show n ++ ".json")
+
+view :: Model -> Html Msg
+view model =
+  div []
+    [ h2 [] [text "Random Quotes"]
+    , viewQuote model
+    ]
+
+viewQuote :: Model -> Html Msg
+viewQuote = \case
+  Failure ->
+    div []
+      [ text "I could not load a random quote for some reason. "
+      , button [onClick MorePlease] [text "Try Again!"]
+      ]
+  Loading -> text "Loading..."
+  Success q ->
+    div []
+      [ button [onClick MorePlease, style "display" "block"] [text "More Please!"]
+      , blockquote [] [text q.quote]
+      , p [style "text-align" "right"]
+          [ text "— "
+          , cite [] [text q.source]
+          , text (" by " ++ q.author ++ " (" ++ show q.year ++ ")")
+          ]
+      ]

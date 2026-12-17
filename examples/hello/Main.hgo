@@ -1,0 +1,6 @@
+-- Show some text.
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = display (text "Hello!")

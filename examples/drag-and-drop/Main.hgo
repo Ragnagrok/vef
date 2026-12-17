@@ -1,0 +1,47 @@
+-- Image upload with a drag and drop zone.
+import Prelude hiding (div, span)
+import Vef
+import Vef.Event (Event, files)
+import Vef.File (File, choose)
+import Vef.Html
+
+main :: IO ()
+main = pageWith PageWith {start = (Model {hover = False, chosen = []}, []), update, subscriptions = \_ -> [], view}
+
+data Model = Model {hover :: Bool, chosen :: [File]}
+  deriving (Show)
+
+data Msg = Pick | DragEnter | DragLeave | GotFiles [File]
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update msg model = case msg of
+  Pick -> (model, [perform (GotFiles <$> choose ["image/*"])])
+  DragEnter -> (model {hover = True}, [])
+  DragLeave -> (model {hover = False}, [])
+  GotFiles chosen -> (Model {hover = False, chosen}, [])
+
+view :: Model -> Html Msg
+view model =
+  div
+    [ style "border" (if model.hover then "6px dashed purple" else "6px dashed #ccc")
+    , style "border-radius" "20px"
+    , style "max-width" "480px"
+    , style "min-height" "100px"
+    , style "margin" "100px auto"
+    , style "padding" "20px"
+    , style "display" "flex"
+    , style "flex-direction" "column"
+    , style "justify-content" "center"
+    , style "align-items" "center"
+      -- without Prevent, the browser opens the file that is dropped
+    , onPrevent "dragenter" (\_ -> Just DragEnter)
+    , onPrevent "dragover" (\_ -> Just DragEnter)
+    , onPrevent "dragleave" (\_ -> Just DragLeave)
+    , onPrevent "drop" dropped
+    ]
+    [ button [onClick Pick] [text "Upload Images"]
+    , span [style "color" "#767676"] [text (show model)]
+    ]
+
+dropped :: Event -> Maybe Msg
+dropped e = Just (GotFiles (files e))

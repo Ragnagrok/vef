@@ -1,0 +1,49 @@
+-- Files that the user gives the page. The browser gives no others.
+module Vef.File (File, name, mimeType, size, choose, chooseOne, readText, toUrl) where
+
+foreign import go type "github.com/Ragnagrok/vef/dom.JSFile" File
+
+instance Show File where
+  show f = name f ++ " (" ++ mimeType f ++ ", " ++ show (size f) ++ " bytes)"
+
+foreign import go ".Name()" name :: File -> String
+
+-- "image/png", or "" if the browser does not know.
+foreign import go ".Type()" mimeType :: File -> String
+
+-- In bytes.
+foreign import go ".Size()" size :: File -> Int
+
+-- Asks for files, of these types (["image/*", ".pdf"], or [] for any): the
+-- browser opens its window to choose them, which it only does just after a
+-- click. If the user closes it, this never ends, and as a command it gives no
+-- message.
+choose :: [String] -> IO [File]
+choose types = goChoose True types
+
+chooseOne :: [String] -> IO File
+chooseOne types = goChoose False types >>= \case
+  f : _ -> pure f
+  [] -> chooseOne types
+
+goChoose :: Bool -> [String] -> IO [File]
+goChoose many types = do
+  chosen <- goPick (joined types) many
+  pure [goPicked chosen i | i <- [0 .. goPickedCount chosen - 1]]
+  where
+    joined = \case
+      [] -> ""
+      [t] -> t
+      t : ts -> t ++ "," ++ joined ts
+
+foreign import go type "github.com/Ragnagrok/vef/dom.Files" Files
+foreign import go "github.com/Ragnagrok/vef/dom.Choose" goPick :: String -> Bool -> IO Files
+foreign import go ".Len()" goPickedCount :: Files -> Int
+foreign import go ".At" goPicked :: Files -> Int -> File
+
+-- The file as text.
+foreign import go "github.com/Ragnagrok/vef/dom.ReadText" readText :: File -> IO (Either String String)
+
+-- The file in a URL that has it whole ("data:image/png;base64,..."), as an
+-- image's src takes.
+foreign import go "github.com/Ragnagrok/vef/dom.ReadURL" toUrl :: File -> IO (Either String String)

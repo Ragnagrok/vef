@@ -1,0 +1,84 @@
+# Vef
+
+Web pages in [Hago](https://github.com/Ragnagrok/hago), in the style of [Elm](https://elm-lang.org),
+compiled to WebAssembly; and Elm's twenty-seven examples written with it. They run, next to their
+code, at [hago.ragnagrok.com](https://hago.ragnagrok.com/en/vef).
+
+```haskell
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = page Page {start = 0, update, view}
+
+data Msg = Increment | Decrement
+
+update :: Msg -> Int -> Int
+update Increment count = count + 1
+update Decrement count = count - 1
+
+view :: Int -> Html Msg
+view count =
+  div []
+    [ button [onClick Decrement] [text "-"]
+    , div [] [text (show count)]
+    , button [onClick Increment] [text "+"]
+    ]
+```
+
+[docs/site.md](docs/site.md) says how programs are written and how it works, and each module starts
+with what it is for.
+
+## Running an example
+
+It needs [`hago`](https://github.com/Ragnagrok/hago) on the `PATH` (or in `HAGO`) and Go 1.25 or
+later:
+
+```sh
+go run ./cmd/vef serve examples/buttons        # and open http://localhost:8080
+go run ./cmd/vef web examples/buttons -o out   # or leave the page in out/
+```
+
+An example is a directory with its `Main.hgo` and the files its page asks for. They are Elm's, but
+for two: Mario is a viking here and Thwomp a runestone, since those drawings are Nintendo's.
+[`examples/examples.json`](examples/examples.json) has them in Elm's order.
+
+## Using it in a program
+
+Vef is a package: a Go module with Hago modules in it.
+
+```sh
+go mod init example.com/counter
+go get github.com/Ragnagrok/vef
+go run github.com/Ragnagrok/vef/cmd/vef serve .
+```
+
+The page is one that only starts the program, in the element whose id is `vef`. For another, put an
+`index.html` next to `Main.hgo` that does what [this one](cmd/vef/index.html) does.
+
+## What is where
+
+| | |
+| --- | --- |
+| `Vef.hgo`, `Vef/` | the modules |
+| `dom/`, `gl/` | the Go they call: the browser's page, and WebGL |
+| `cmd/vef/` | what builds a page and shows it |
+| `VefTest.hgo` | the tests that need no browser (`hago test`) |
+| `tools/browser.mjs` | drives each example in a browser |
+| `tools/art.py` | draws the examples' images |
+
+`./check.sh` runs the tests, checks the formatting, and builds every example. With a browser,
+`npm install --no-save playwright && npx playwright install chromium`, it also drives them.
+
+## What is not here
+
+- **Children are compared by their position,** so putting one in front of a long list changes every
+  element of it. There is nothing like `Html.Keyed` yet, nor `Html.Lazy`.
+- **One page:** no addresses that change as the program does (Elm's `Browser.application`).
+- **Dragging** is the browser's own events, and there is nothing for sound or storage.
+
+## Licence
+
+MIT. The examples, and the interface of `Vef.Playground`, are Elm's, under
+[its licence](examples/LICENSE).

@@ -1,0 +1,45 @@
+-- Press a button to draw a random card.
+import Data.Maybe (fromMaybe)
+import Prelude hiding (div)
+import System.Random
+import Vef
+import Vef.Html
+
+main :: IO ()
+main = pageWith PageWith {start = (Three, []), update, subscriptions = \_ -> [], view}
+
+data Card = Ace | Two | Three | Four | Five | Six | Seven | Eight | Nine | Ten | Jack | Queen | King
+  deriving (Enum)
+
+data Msg = Draw | NewCard Card
+
+update :: Msg -> Card -> (Card, [Cmd Msg])
+update msg card = case msg of
+  Draw -> (card, [perform (NewCard <$> anyCard)])
+  NewCard new -> (new, [])
+
+anyCard :: IO Card
+anyCard = fromMaybe Ace . toEnum <$> randomRIO (fromEnum Ace, fromEnum King)
+
+view :: Card -> Html Msg
+view card =
+  div []
+    [ button [onClick Draw] [text "Draw"]
+    , div [style "font-size" "12em"] [text (picture card)]
+    ]
+
+picture :: Card -> String
+picture = \case
+  Ace -> "🂡"
+  Two -> "🂢"
+  Three -> "🂣"
+  Four -> "🂤"
+  Five -> "🂥"
+  Six -> "🂦"
+  Seven -> "🂧"
+  Eight -> "🂨"
+  Nine -> "🂩"
+  Ten -> "🂪"
+  Jack -> "🂫"
+  Queen -> "🂭"
+  King -> "🂮"

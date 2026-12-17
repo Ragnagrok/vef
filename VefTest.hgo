@@ -1,0 +1,158 @@
+-- The parts of Vef that need no browser, which are most of them: hago test.
+module VefTest
+  ( changesAreMade, nothingToChange, onlyTheText, clicksBubble, fieldsSayTheirText, nobodyHears, eventsAreRead, mapped, asText
+  , rotationsTurn, rotationsKeepTheLength, oneAfterTheOther, lookingAt, waves, diagonalsAreNotFaster, drawn
+  ) where
+
+import Prelude hiding (div)
+import Test.QuickCheck
+import Vef.Event (Event, fromJson, key, pageX)
+import Vef.Html
+import qualified Vef.Event as Event
+import Vef.Playground (Computer (..), Keyboard (..), Screen, circle, computer, draw, moveUp, red, toXY, wave, zigzag, (&))
+import Vef.Tree hiding (Property (..))
+import qualified Vef.Tree as Tree
+import Vef.Vector
+
+-- Changes ----------------------------------------------------------------------
+
+-- A page of a few elements, attributes and texts, so that two are often alike.
+newtype Page' = Page' (Html Int)
+
+instance Show Page' where
+  show (Page' html) = toString html
+
+instance Arbitrary Page' where
+  arbitrary = Page' <$> sized (\n -> html (min n 12))
+  shrink (Page' html) = Page' <$> smaller html
+
+html :: Int -> Gen (Html Int)
+html n
+  | n <= 0 = Text <$> elements ["", "a", "b", "<&>"]
+  | otherwise = oneof
+      [ Text <$> elements ["", "a", "b"]
+      , Node <$> elements [HtmlSpace, SvgSpace] <*> elements ["p", "g"] <*> listOf attribute' <*> (choose (0, 4) >>= \k -> vectorOf k (html (n `quot` 2)))
+      ]
+
+attribute' :: Gen (Attribute Int)
+attribute' = oneof
+  [ Attribute <$> elements ["", "id", "class"] <*> elements ["", "x", "y"]
+  , Style <$> elements ["color", "top"] <*> elements ["red", "1px"]
+  , Tree.Property . Tree.Value <$> elements ["", "x"]
+  , Tree.Property . Tree.Checked <$> arbitrary
+  ]
+
+smaller :: Html Int -> [Html Int]
+smaller = \case
+  Text _ -> []
+  Node space tag as cs -> cs ++ [Node space tag as' cs | as' <- without as] ++ [Node space tag as cs' | cs' <- without cs]
+  where
+    without :: [a] -> [[a]]
+    without xs = [[x | (j, x) <- zip [0 ..] xs, j /= i] | (i, _) <- zip [0 :: Int ..] xs]
+
+-- What a view says is what is seen, whatever was seen before.
+changesAreMade :: Page' -> Page' -> Property
+changesAreMade (Page' old) (Page' new) = toString (patch (diff old new) old) === toString new
+
+-- What does not change is not touched: only the fields a user can write in
+-- are looked at again.
+nothingToChange :: Page' -> Property
+nothingToChange (Page' page) = property (all quiet (diff page page))
+  where
+    quiet = \case
+      SetProperty _ -> True
+      Child _ changes -> all quiet changes
+      _ -> False
+
+onlyTheText :: Property
+onlyTheText = case diff (list "b") (list "c") of
+  [Child 1 [Child 0 [SetText "c"]]] -> property True
+  _ -> property False
+  where
+    list second = ul [] [li [] [text "a"], li [] [text second]] :: Html ()
+
+-- Events -----------------------------------------------------------------------
+
+data Msg = Outside | Inside | Typed String
+  deriving (Eq, Show)
+
+-- The messages of an event of this name on the element at this path.
+heard :: String -> [Int] -> Event -> Html Msg -> [Msg]
+heard event path e page = [msg | (_, f) <- handlers event True path page, Just msg <- [f e]]
+
+form' :: Html Msg
+form' = div [onClick Outside]
+  [ text "a"
+  , div [] [button [onClick Inside] [text "press"]]
+  , input [onInput Typed] []
+  ]
+
+nothing :: Event
+nothing = fromJson "{}"
+
+-- From the inside out.
+clicksBubble :: Property
+clicksBubble = [heard "click" path nothing form' | path <- [[1, 0], [0]]] === [[Inside, Outside], [Outside]]
+
+fieldsSayTheirText :: String -> Property
+fieldsSayTheirText s = heard "input" [2] (fromJson ("{\"target\": {\"value\": " ++ show (filtered s) ++ "}}")) form' === [Typed (filtered s)]
+  where
+    filtered = pack . filter (\c -> c >= ' ' && c < '\DEL') . unpack
+
+-- An element that is no longer there, or a path that never was.
+nobodyHears :: Property
+nobodyHears = (heard "click" [7, 7] nothing form', heard "keydown" [] nothing form') === ([Outside], [])
+
+eventsAreRead :: Property
+eventsAreRead = (key e, pageX e, Event.value e, Event.number "a.b.c" e) === ("ArrowUp", 1.5, "", 0)
+  where
+    e = fromJson "{\"key\": \"ArrowUp\", \"pageX\": 1.5, \"a\": 3}"
+
+mapped :: Property
+mapped = heard "click" [1, 0] nothing (fmap (const Outside) form') === [Outside, Outside]
+
+-- HTML as text -----------------------------------------------------------------
+
+asText :: Property
+asText = toString page === "<p class=\"a &amp; b\" style=\"color: red; top: 0\">1 &lt; 2<br></p>"
+  where
+    page = p [style "color" "red", class_ "x", class_ "a & b", hidden False, style "top" "0"] [text "1 < 2", br [] []] :: Html ()
+
+-- Vectors ----------------------------------------------------------------------
+
+near :: [(Vec3, Vec3)] -> Property
+near pairs = counterexample (show pairs) (and [norm (a - b) < 1.0e-6 * (1 + norm a) | (a, b) <- pairs])
+
+vector :: Gen Vec3
+vector = Vec3 <$> choose (-9, 9) <*> choose (-9, 9) <*> choose (-9, 9)
+
+-- As a screw: from x to y around z.
+rotationsTurn :: Property
+rotationsTurn = near [(transform (rotation (degrees 90) k) i, j), (transform (rotation (degrees 90) i) j, k)]
+
+rotationsKeepTheLength :: Property
+rotationsKeepTheLength = forAll vector (\v -> forAll vector (\axis -> norm axis > 0.1 ==>
+  forAll (choose (-7, 7)) (\angle -> property (abs (norm (transform (rotation angle axis) v) - norm v) < 1.0e-9))))
+
+oneAfterTheOther :: Property
+oneAfterTheOther = forAll vector (\v -> forAll vector (\a ->
+  let (m, n) = (translation a, rotation 1 j) in near [(transform (m <.> n) v, transform m (transform n v))]))
+
+-- The eye is the origin, and what it looks at is in front, where z is negative.
+lookingAt :: Property
+lookingAt = forAll vector (\eye -> forAll vector (\at -> norm (cross (eye - at) j) > 0.1 ==>
+  let m = lookAt eye at j in near [(transform m eye, Vec3 0 0 0), (transform m at, Vec3 0 0 (negate (norm (at - eye))))]))
+
+-- The playground ---------------------------------------------------------------
+
+waves :: Property
+waves = forAll (choose (0, 100)) (\t -> all (\f -> let n = f 2 5 3 t in n >= 2 && n <= 5) [wave, zigzag])
+
+diagonalsAreNotFaster :: Bool -> Bool -> Bool -> Bool -> Property
+diagonalsAreNotFaster up down left right = property (x * x + y * y < 1.0000001)
+  where
+    (x, y) = toXY computer.keyboard {up, down, left, right}
+
+drawn :: Property
+drawn = toString (draw computer.screen [circle red 10 & moveUp 5] :: Html ()) ===
+  "<svg style=\"height: 100%; left: 0; position: fixed; top: 0; width: 100%\" viewBox=\"-300 -300 600 600\"><ellipse fill=\"#cc0000\" rx=\"10\" ry=\"10\" transform=\"translate(0,-5)\"></ellipse></svg>"

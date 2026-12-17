@@ -1,0 +1,55 @@
+-- The camera goes round a triangle.
+import Vef
+import Vef.Html (Html, height, style, width)
+import Vef.Vector
+import Vef.WebGL
+
+main :: IO ()
+main = pageWith PageWith
+  { start = (0, [])
+  , update = \(Passed ms) time -> (time + ms, [])
+  , subscriptions = \_ -> [onAnimationFrameDelta Passed]
+  , view
+  }
+
+newtype Msg = Passed Double
+
+view :: Double -> Html Msg
+view time =
+  toHtml [width 400, height 400, style "display" "block"]
+    [entity vertexShader fragmentShader mesh [matrix "perspective" (camera (time / 1000))]]
+
+camera :: Double -> Mat4
+camera t = perspective 45 1 0.01 100 <.> lookAt (Vec3 (4 * cos t) 0 (4 * sin t)) (Vec3 0 0 0) j
+
+-- A corner of the triangle.
+data Vertex = Vertex {position, color :: Vec3}
+
+mesh :: Mesh
+mesh = triangles [vector3 "position" (.position), vector3 "color" (.color)]
+  [ ( Vertex (Vec3 0 0 0) (Vec3 1 0 0)
+    , Vertex (Vec3 1 1 0) (Vec3 0 1 0)
+    , Vertex (Vec3 1 (-1) 0) (Vec3 0 0 1)
+    )
+  ]
+
+vertexShader :: String
+vertexShader = """
+  attribute vec3 position;
+  attribute vec3 color;
+  uniform mat4 perspective;
+  varying vec3 vcolor;
+  void main () {
+    gl_Position = perspective * vec4(position, 1.0);
+    vcolor = color;
+  }
+  """
+
+fragmentShader :: String
+fragmentShader = """
+  precision mediump float;
+  varying vec3 vcolor;
+  void main () {
+    gl_FragColor = vec4(vcolor, 1.0);
+  }
+  """
