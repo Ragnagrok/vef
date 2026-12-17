@@ -239,6 +239,32 @@ await example('viking', async (p) => {
   return stands && walks && jumps && lands && does('stand-left');
 });
 
+// --- long lists ---
+
+await example('bench', async (p) => {
+  const rows = () => p.locator('tbody tr').count();
+  const label = (n) => p.locator(`tbody tr:nth-child(${n}) td`).first().innerText();
+  await p.click('#run');
+  const made = await soon(p, async () => (await rows()) === 1000);
+  // an element that changes its place is the same element
+  await p.evaluate(() => { window.second = document.querySelector('tbody tr:nth-child(2)'); });
+  await p.click('#swaprows');
+  const swapped = (await soon(p, async () => (await label(2)) === '999')) && (await label(999)) === '2';
+  const same = await p.evaluate(() => document.querySelector('tbody tr:nth-child(999)') === window.second);
+  // and what is remembered still hears
+  await p.click('tbody tr:nth-child(3) td:nth-child(2) a');
+  const chosen = await soon(p, async () => (await p.locator('tr.danger').count()) === 1);
+  await p.locator('tbody tr:nth-child(1) td:nth-child(3) a span').dispatchEvent('click'); // an icon, with no size here
+  const removed = await soon(p, async () => (await rows()) === 999);
+  // a browser has little room for calls inside calls
+  await p.click('#runlots');
+  const lots = await soon(p, async () => (await rows()) === 10000, 15000);
+  await p.click('#runlots');
+  const replaced = await soon(p, async () => (await label(1)) === '11001', 15000);
+  await p.click('#add');
+  return made && swapped && same && chosen && removed && lots && replaced && soon(p, async () => (await rows()) === 11000, 15000);
+});
+
 await browser.close();
 server.close();
 process.exit(failed ? 1 : 0);

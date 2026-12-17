@@ -17,9 +17,10 @@ else
   hago=hago
 fi
 export HAGO=$hago
-"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo
+"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo bench/*.hgo
 test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 go vet ./...
+go test ./dom
 GOOS=js GOARCH=wasm go vet ./dom ./gl
 "$hago" test
 tmp=$(mktemp -d)
@@ -30,6 +31,8 @@ for example in examples/*/; do
   "$tmp/vef" web "$example" -o "$tmp/pages/$name"
   echo "ok   $name"
 done
+"$tmp/vef" web bench -o "$tmp/pages/bench"
+echo "ok   bench"
 # a program of its own, with Vef as its package
 mkdir "$tmp/own"
 cp examples/buttons/Main.hgo "$tmp/own/"

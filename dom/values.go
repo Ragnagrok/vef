@@ -23,3 +23,16 @@ func steps(path string) []string {
 	}
 	return strings.Split(path, ".")
 }
+
+// Made is what a part of a page is made from, to know if it is the same.
+type Made = any
+
+func MadeOf[T any](x T) Made { return x }
+
+// Same says whether two are equal, as far as Go compares them: a pointer, as
+// a list is, is equal only to itself. What holds a function or a slice cannot
+// be compared, and is taken as another.
+func Same(a, b Made) (same bool) {
+	defer func() { _ = recover() }()
+	return a == b
+}

@@ -12,17 +12,19 @@
 -- happened on and of those around it.
 module Vef.Tree
   ( Html (..), Space (..), Attribute (..), Property (..), How (..), Canvas
-  , Patch (..), diff, patch, handlers, listened, toString
+  , Patch (..), Slot (..), diff, patch, handlers, toString, remember
   ) where
 
 import Data.Encoding (escapeHtml)
-import Data.List (intercalate, nub, sortOn, tails)
+import Data.List (intercalate, sortOn, tails)
+import qualified Data.Map as Map
 import Vef.Event (Event)
 
 -- A page or a part of it, whose events give messages of this type.
 data Html msg
   = Text String
   | Node Space String [Attribute msg] [Html msg]
+  | Remember String Made (Lazy (Html msg)) -- its key, and what it is made from
 
 -- A circle of SVG is not HTML's element of that name.
 data Space = HtmlSpace | SvgSpace
@@ -34,6 +36,7 @@ data Attribute msg
   | Property Property       -- what the user can change, and so is not only what the view said
   | On String How (Event -> Maybe msg)
   | Draw Int (Canvas -> IO ()) -- what paints a canvas, after each view
+  | Key String                 -- which of its siblings it is, wherever it is put
 
 data Property = Value String | Checked Bool
   deriving (Eq, Show)
@@ -45,10 +48,28 @@ data How = How {prevent :: Bool, stop :: Bool}
 
 foreign import go type "github.com/Ragnagrok/vef/dom.Value" Canvas
 
+-- A value of any type, only to be compared with another.
+foreign import go type "github.com/Ragnagrok/vef/dom.Made" Made
+foreign import go "github.com/Ragnagrok/vef/dom.MadeOf" madeOf :: k -> Made
+foreign import go "github.com/Ragnagrok/vef/dom.Same" madeSame :: Made -> Made -> Bool
+
+-- A part of a page that is not made again while what it is made from is the
+-- same. It is given its key, as keyed gives it (or ""), and everything that
+-- its view uses that can change:
+--
+--   tbody [] [remember (show row.id) (row, row.id == chosen) (viewRow chosen row) | row <- rows]
+--
+-- Numbers and texts are the same if they are equal; a list or a tree, only if
+-- it is the same one and not another that is equal. So it costs the same for a
+-- large value as for a small one, and what is not the same is made again.
+remember :: String -> k -> Lazy (Html msg) -> Html msg
+remember k made html = Remember k (madeOf made) html
+
 instance Functor Html where
   fmap f = \case
     Text s -> Text s
     Node space tag attributes children -> Node space tag (map (fmap f) attributes) (map (fmap f) children)
+    Remember k made html -> Remember k made (fmap f html)
 
 instance Functor Attribute where
   fmap f = \case
@@ -57,6 +78,7 @@ instance Functor Attribute where
     Style k v -> Style k v
     Property p -> Property p
     Draw n draw -> Draw n draw
+    Key k -> Key k
 
 -- Changes ----------------------------------------------------------------------
 
@@ -68,17 +90,72 @@ data Patch msg
   | SetStyle String String | RemoveStyle String
   | SetProperty Property | RemoveProperty Property
   | Redraw (Canvas -> IO ())
+  | Hear String -- an event of this name
   | Append [Html msg]
   | Keep Int -- the first n children, and no more
   | Child Int [Patch msg]
+  | Arrange Int Int [Slot msg] -- from this child, so many become these
+
+-- One that was there, by its position then, or a new one.
+data Slot msg = Was Int | New (Html msg)
 
 -- What turns the first into the second. Children are compared by their
--- position, so one put in front of a long list changes them all.
+-- position, so one put in front of a long list changes them all, unless they
+-- have keys: then each is compared with the one that had its key.
 diff :: Html msg -> Html msg -> [Patch msg]
 diff (Text a) (Text b) = if a == b then [] else [SetText b]
 diff (Node s t as cs) (Node s' t' as' cs')
-  | s == s' && t == t' = attributeChanges as as' ++ childChanges 0 cs cs'
+  | s == s' && t == t' = attributeChanges as as' ++ if any keyed cs || any keyed cs' then keyedChanges cs cs' else childChanges 0 cs cs'
+  where
+    keyed c = keyOf c /= Nothing
+diff (Remember _ made html) (Remember _ made' html') = if madeSame made made' then [] else diff html html'
+diff (Remember _ _ html) new = diff html new
+diff old (Remember _ _ html) = diff old html
 diff _ new = [Replace new]
+
+keyOf :: Html msg -> Maybe String
+keyOf (Text _) = Nothing
+keyOf (Remember k _ _) = if k == "" then Nothing else Just k
+keyOf (Node _ _ as _) = foldr (\a rest -> case a of Key k -> Just k; _ -> rest) Nothing as
+
+-- Those at both ends are mostly the ones that were there, so only what is
+-- between them is looked for by its key. An element that is gone, or that is
+-- there twice, is made again.
+keyedChanges :: [Html msg] -> [Html msg] -> [Patch msg]
+keyedChanges old new = [Arrange start (length between) slots | not (null between) || not (null between')]
+  ++ inside (zip3 [0 ..] (take start old) (take start new))
+  ++ inside [(j, c, c') | (j, Just c, c') <- zip3 [start ..] found between']
+  ++ inside (zip3 [start + length between' ..] (drop (length old - end) old) (drop (length new - end) new))
+  where
+    start = same old new
+    end = same (reverse (drop start old)) (reverse (drop start new))
+    between = take (length old - start - end) (drop start old)
+    between' = take (length new - start - end) (drop start new)
+    places = Map.fromListWith (\_ first -> first) [(k, (i, c)) | (i, c) <- zip [start ..] between, Just k <- [keyOf c]]
+    (slots, found) = unzip (arranged places between')
+
+-- What changes in each: a loop over those that stay the same, and not a call
+-- inside another, for which a browser has little room.
+inside :: [(Int, Html msg, Html msg)] -> [Patch msg]
+inside [] = []
+inside ((i, c, c') : rest) = case diff c c' of
+  [] -> inside rest
+  changes -> Child i changes : inside rest
+
+-- How many have the same key, one by one, from the front.
+same :: [Html msg] -> [Html msg] -> Int
+same cs cs' = length (takeWhile id (zipWith (\c c' -> keyOf c == keyOf c') cs cs'))
+
+-- Where each comes from, and what it was. One that is taken is not there for
+-- another with the same key. It is a loop, since a browser has little room for
+-- calls inside calls, and a list can be long.
+arranged :: Map.Map String (Int, Html msg) -> [Html msg] -> [(Slot msg, Maybe (Html msg))]
+arranged = go []
+  where
+    go done _ [] = reverse done
+    go done places (c : rest) = case keyOf c >>= \k -> (,) k <$> Map.lookup k places of
+      Just (k, (i, was)) -> go ((Was i, Just was) : done) (Map.delete k places) rest
+      Nothing -> go ((New c, Nothing) : done) places rest
 
 childChanges :: Int -> [Html msg] -> [Html msg] -> [Patch msg]
 childChanges i (c : cs) (c' : cs') = case diff c c' of
@@ -100,6 +177,7 @@ attributeChanges old new = concatMap set new ++ concatMap remove old
       Style k v | lookupStyle k new == Just v && lookupStyle k old /= Just v -> [SetStyle k v]
       Property p -> [SetProperty p]
       Draw _ draw -> [Redraw draw]
+      On event _ _ | null [() | On event' _ _ <- old, event' == event] -> [Hear event]
       _ -> []
     remove = \case
       Attribute "" _ -> []
@@ -126,6 +204,7 @@ change :: Patch msg -> Html msg -> Html msg
 change (Replace new) _ = new
 change (SetText s) _ = Text s
 change _ (Text s) = Text s
+change p (Remember _ _ html) = change p html
 change p (Node space tag as cs) = case p of
   SetAttribute k v -> Node space tag (without k ++ [Attribute k v]) cs
   RemoveAttribute k -> Node space tag (without k) cs
@@ -135,11 +214,15 @@ change p (Node space tag as cs) = case p of
   RemoveProperty q -> Node space tag (filter (not . sameProperty q) as) cs
   Append new -> Node space tag as (cs ++ new)
   Keep n -> Node space tag as (take n cs)
+  Arrange i n slots -> Node space tag as (take i cs ++ [c | slot <- slots, c <- arrangedTo slot] ++ drop (i + n) cs)
   Child i changes -> Node space tag as [if j == i then patch changes c else c | (j, c) <- zip [0 ..] cs]
   _ -> Node space tag as cs
   where
     without k = filter (\case Attribute k' _ -> k' /= k; _ -> True) as
     withoutStyle k = filter (\case Style k' _ -> k' /= k; _ -> True) as
+    arrangedTo = \case
+      Was i -> take 1 (drop i cs)
+      New c -> [c]
 
 -- Events -----------------------------------------------------------------------
 
@@ -149,19 +232,12 @@ change p (Node space tag as cs) = case p of
 handlers :: String -> Bool -> [Int] -> Html msg -> [(How, Event -> Maybe msg)]
 handlers event bubbles path html = case html of
   Text _ -> []
+  Remember _ _ made -> handlers event bubbles path made
   Node _ _ as cs -> case path of
     [] -> own as
     i : rest -> concatMap (handlers event bubbles rest) (take 1 (drop i cs)) ++ (if bubbles then own as else [])
   where
     own as = [(how, f) | On event' how f <- as, event' == event]
-
--- The names of the events that a view hears.
-listened :: Html msg -> [String]
-listened html = nub (go html)
-  where
-    go = \case
-      Text _ -> []
-      Node _ _ as cs -> [event | On event _ _ <- as] ++ concatMap go cs
 
 -- As text ----------------------------------------------------------------------
 
@@ -169,6 +245,7 @@ listened html = nub (go html)
 toString :: Html msg -> String
 toString = \case
   Text s -> escapeHtml s
+  Remember _ _ html -> toString html
   Node _ tag as cs
     | elem tag ["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] -> open
     | otherwise -> open ++ mconcat (map toString cs) ++ "</" ++ tag ++ ">"

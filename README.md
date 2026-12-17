@@ -63,6 +63,7 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 | --- | --- |
 | `Vef.hgo`, `Vef/` | the modules |
 | `dom/`, `gl/` | the Go they call: the browser's page, and WebGL |
+| `bench/` | a table of thousands of rows, as js-framework-benchmark's |
 | `cmd/vef/` | what builds a page and shows it |
 | `VefTest.hgo` | the tests that need no browser (`hago test`) |
 | `tools/browser.mjs` | drives each example in a browser |
@@ -73,8 +74,6 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 
 ## What is not here
 
-- **Children are compared by their position,** so putting one in front of a long list changes every
-  element of it. There is nothing like `Html.Keyed` yet, nor `Html.Lazy`.
 - **One page:** no addresses that change as the program does (Elm's `Browser.application`).
 - **Dragging** is the browser's own events, and there is nothing for sound or storage.
 

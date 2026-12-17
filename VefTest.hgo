@@ -1,15 +1,16 @@
 -- The parts of Vef that need no browser, which are most of them: hago test.
 module VefTest
-  ( changesAreMade, nothingToChange, onlyTheText, clicksBubble, fieldsSayTheirText, nobodyHears, eventsAreRead, mapped, asText
+  ( changesAreMade, nothingToChange, onlyTheText, keptByKey, clicksBubble, fieldsSayTheirText, nobodyHears, eventsAreRead, mapped, asText
   , rotationsTurn, rotationsKeepTheLength, oneAfterTheOther, lookingAt, waves, diagonalsAreNotFaster, drawn
   ) where
 
 import Prelude hiding (div)
+import Data.List (nub)
 import Test.QuickCheck
 import Vef.Event (Event, fromJson, key, pageX)
 import Vef.Html
 import qualified Vef.Event as Event
-import Vef.Playground (Computer (..), Keyboard (..), Screen, circle, computer, draw, moveUp, red, toXY, wave, zigzag, (&))
+import Vef.Playground (Computer (..), Keyboard (..), Screen, circle, computer, draw, moveUp, red, toXY, wave, zigzag)
 import Vef.Tree hiding (Property (..))
 import qualified Vef.Tree as Tree
 import Vef.Vector
@@ -32,11 +33,14 @@ html n
   | otherwise = oneof
       [ Text <$> elements ["", "a", "b"]
       , Node <$> elements [HtmlSpace, SvgSpace] <*> elements ["p", "g"] <*> listOf attribute' <*> (choose (0, 4) >>= \k -> vectorOf k (html (n `quot` 2)))
+      , (\part -> remember "" (toString part) part) <$> html (n `quot` 2)
+      , (\part -> remember "3" (toString part) part) <$> html (n `quot` 2)
       ]
 
 attribute' :: Gen (Attribute Int)
 attribute' = oneof
   [ Attribute <$> elements ["", "id", "class"] <*> elements ["", "x", "y"]
+  , Key <$> elements ["1", "2", "3", "4", "5"]
   , Style <$> elements ["color", "top"] <*> elements ["red", "1px"]
   , Tree.Property . Tree.Value <$> elements ["", "x"]
   , Tree.Property . Tree.Checked <$> arbitrary
@@ -45,6 +49,7 @@ attribute' = oneof
 smaller :: Html Int -> [Html Int]
 smaller = \case
   Text _ -> []
+  Remember _ _ part -> [part]
   Node space tag as cs -> cs ++ [Node space tag as' cs | as' <- without as] ++ [Node space tag as cs' | cs' <- without cs]
   where
     without :: [a] -> [[a]]
@@ -70,6 +75,16 @@ onlyTheText = case diff (list "b") (list "c") of
   _ -> property False
   where
     list second = ul [] [li [] [text "a"], li [] [text second]] :: Html ()
+
+-- A list where each element has its key. What is in two lists is not made
+-- again, wherever it is, and nothing else of it changes.
+keptByKey :: [Int] -> [Int] -> Property
+keptByKey before after = toString (patch changes (list before)) === toString (list after) .&&. length made === length [x | x <- new, notElem x old]
+  where
+    (old, new) = (nub before, nub after)
+    list xs = ul [] [li [keyed (show x)] [text (show x)] | x <- nub xs] :: Html ()
+    changes = diff (list before) (list after)
+    made = [c | Arrange _ _ slots <- changes, New c <- slots] ++ [c | Child _ ps <- changes, Replace c <- ps]
 
 -- Events -----------------------------------------------------------------------
 
@@ -154,5 +169,5 @@ diagonalsAreNotFaster up down left right = property (x * x + y * y < 1.0000001)
     (x, y) = toXY computer.keyboard {up, down, left, right}
 
 drawn :: Property
-drawn = toString (draw computer.screen [circle red 10 & moveUp 5] :: Html ()) ===
+drawn = toString (draw computer.screen [circle red 10 |> moveUp 5] :: Html ()) ===
   "<svg style=\"height: 100%; left: 0; position: fixed; top: 0; width: 100%\" viewBox=\"-300 -300 600 600\"><ellipse fill=\"#cc0000\" rx=\"10\" ry=\"10\" transform=\"translate(0,-5)\"></ellipse></svg>"

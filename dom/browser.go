@@ -3,8 +3,10 @@
 package dom
 
 import (
+	_ "embed"
 	"errors"
 	"syscall/js"
+	"unsafe"
 )
 
 type Value = js.Value
@@ -51,7 +53,7 @@ func Bool(path string, v Value) bool {
 
 // Root is where the program is shown: the element whose id is vef, or one put
 // at the end of the page. What it had is taken away.
-func Root() Value {
+func Root() Node {
 	root := document.Call("getElementById", "vef")
 	if root.IsNull() {
 		root = document.Call("createElement", "div")
@@ -59,57 +61,52 @@ func Root() Value {
 		document.Get("body").Call("appendChild", root)
 	}
 	root.Set("textContent", "")
-	return root
+	rootValue = root
+	editor = window.Get("Function").New(editorSource).Invoke(root)
+	numbers = window.Get("Uint8Array").New(0)
+	return 0
 }
 
-func Text(s string) Value { return document.Call("createTextNode", s) }
+// editor makes the changes of a page that are written down (page.go).
+//
+//go:embed editor.js
+var editorSource string
 
-func Element(svg bool, tag string) Value {
-	if svg {
-		return document.Call("createElementNS", "http://www.w3.org/2000/svg", tag)
+var editor, numbers, rootValue Value
+
+func send(last bool) {
+	if len(ops) == 0 {
+		return
 	}
-	return document.Call("createElement", tag)
+	bytes := unsafe.Slice((*byte)(unsafe.Pointer(&ops[0])), len(ops)*4)
+	if numbers.Length() < len(bytes) {
+		numbers = window.Get("Uint8Array").New(2 * len(bytes))
+	}
+	js.CopyBytesToJS(numbers, bytes)
+	editor.Invoke(numbers.Get("buffer"), len(ops), text.String(), last)
+	ops = ops[:0]
+	text.Reset()
 }
 
-func SetAttribute(n Value, k, v string) {
-	if k != "" {
-		n.Call("setAttribute", k, v)
-	}
+// Flush makes the changes written down until now. The nodes they were about
+// are no longer known by their numbers.
+func Flush() {
+	send(true)
+	nodes = 1
 }
 
-func RemoveAttribute(n Value, k string) { n.Call("removeAttribute", k) }
-func SetStyle(n Value, k, v string)     { n.Get("style").Call("setProperty", k, v) }
-func RemoveStyle(n Value, k string)     { n.Get("style").Call("removeProperty", k) }
-func SetText(n Value, s string)         { n.Set("data", s) }
-func Append(n, child Value)             { n.Call("appendChild", child) }
-func Child(n Value, i int) Value        { return n.Get("childNodes").Index(i) }
-func Replace(n, with Value)             { n.Call("replaceWith", with) }
-
-// The cursor goes to the end of a field that is written, even with what it
-// has, so it is only written with something else.
-func SetValue(n Value, s string) {
-	if n.Get("value").String() != s {
-		n.Set("value", s)
-	}
-}
-
-func SetChecked(n Value, on bool) {
-	if n.Get("checked").Bool() != on {
-		n.Set("checked", on)
-	}
-}
-
-func Keep(n Value, count int) {
-	for n.Get("childNodes").Length() > count {
-		n.Get("lastChild").Call("remove")
-	}
+// Real is an element itself, once what is written down is done.
+func Real(n Node) Value {
+	send(false)
+	return editor.Invoke(js.Null(), int(n))
 }
 
 // Listen hears an event of any element in root: f is given it, where its
 // element is (the position of each child from root's first, whose own is not
 // said) and whether those around it hear it too. It does on the way down, when
 // also those that do not bubble pass by root.
-func Listen(root Value, event string, f func(Value, []int, bool)) {
+func Listen(_ Node, event string, f func(Value, []int, bool)) {
+	root := rootValue
 	root.Call("addEventListener", event, js.FuncOf(func(_ Value, args []Value) any {
 		e := args[0]
 		var path []int

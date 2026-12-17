@@ -62,6 +62,25 @@ A subscription is there as long as `subscriptions` says so: a clock that stops i
 list is empty. `every 1000 Tick` gives the time, `onAnimationFrame` each frame, `onKeyDown` the
 keyboard.
 
+## Long lists
+
+Elements are compared with those that were in their place. In a list that changes its order, or
+grows at the front, `keyed` says which is which, so an element goes on being the same wherever it
+is, with what is written in it and the focus:
+
+```haskell
+ul [] [li [keyed (show task.id)] [text task.name] | task <- tasks]
+```
+
+`remember` goes further: it does not make again a part of the page whose data is the same. It takes
+the key, what the part is made from, and the part:
+
+```haskell
+tbody [] [remember (show row.id) (row, row.id == chosen) (viewRow chosen row) | row <- rows]
+```
+
+The last argument is `Lazy`, so it is only computed when it is needed.
+
 ## What there is
 
 | Module | |
@@ -79,6 +98,10 @@ keyboard.
 `view` gives a value, and `diff` compares it with the last one and gives the list of changes, which
 is a value too. So the part of Vef where mistakes hide is tested with no browser: that the changes
 from any page to any other, once made, give the other.
+
+Those changes go to the browser all at once, written as numbers that a small script reads, since to
+cross from WebAssembly to the page takes longer than most of them. In a table of a thousand rows
+that made Vef two to six times faster, and about as fast as React at most things.
 
 Nor are the functions of the view given to the browser. The page listens to each kind of event in
 one place; when one comes, the position of its element finds the function in the last view.

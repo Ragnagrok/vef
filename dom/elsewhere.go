@@ -65,32 +65,21 @@ type Response struct {
 	Body   string
 }
 
-func ReadURL(JSFile) (string, error)                 { needsBrowser(); return "", nil }
-func Choose(string, bool) Files                      { needsBrowser(); return nil }
-func Root() Value                                    { needsBrowser(); return Value{} }
-func Text(string) Value                              { needsBrowser(); return Value{} }
-func Element(bool, string) Value                     { needsBrowser(); return Value{} }
-func SetAttribute(Value, string, string)             {}
-func RemoveAttribute(Value, string)                  {}
-func SetStyle(Value, string, string)                 {}
-func RemoveStyle(Value, string)                      {}
-func SetValue(Value, string)                         {}
-func SetChecked(Value, bool)                         {}
-func SetText(Value, string)                          {}
-func Append(Value, Value)                            {}
-func Keep(Value, int)                                {}
-func Child(v Value, _ int) Value                     { return v }
-func Replace(Value, Value)                           {}
-func Listen(Value, string, func(Value, []int, bool)) { needsBrowser() }
-func Prevent(Value)                                  {}
-func NextFrame(func())                               { needsBrowser() }
-func On(string, string, func(Value)) Off             { needsBrowser(); return Off{} }
-func Every(float64, func(Value)) Off                 { needsBrowser(); return Off{} }
-func Deltas(func(Value)) Off                         { needsBrowser(); return Off{} }
-func Frames(func(Value)) Off                         { needsBrowser(); return Off{} }
-func Width() float64                                 { needsBrowser(); return 0 }
-func Height() float64                                { needsBrowser(); return 0 }
-func Failed(string)                                  {}
+func ReadURL(JSFile) (string, error)                { needsBrowser(); return "", nil }
+func Choose(string, bool) Files                     { needsBrowser(); return nil }
+func Root() Node                                    { needsBrowser(); return 0 }
+func Flush()                                        {}
+func Real(Node) Value                               { needsBrowser(); return Value{} }
+func Listen(Node, string, func(Value, []int, bool)) { needsBrowser() }
+func Prevent(Value)                                 {}
+func NextFrame(func())                              { needsBrowser() }
+func On(string, string, func(Value)) Off            { needsBrowser(); return Off{} }
+func Every(float64, func(Value)) Off                { needsBrowser(); return Off{} }
+func Deltas(func(Value)) Off                        { needsBrowser(); return Off{} }
+func Frames(func(Value)) Off                        { needsBrowser(); return Off{} }
+func Width() float64                                { needsBrowser(); return 0 }
+func Height() float64                               { needsBrowser(); return 0 }
+func Failed(string)                                 {}
 func Fetch(string, string, string, string) (Response, error) {
 	needsBrowser()
 	return Response{}, nil

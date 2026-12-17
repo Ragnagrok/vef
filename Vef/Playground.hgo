@@ -1,13 +1,13 @@
 -- Pictures, animations and games with nothing to know of web pages, as Elm's
 -- playground (evancz/elm-playground) has them.
 --
---   main = picture [circle green 100 & moveUp 100, rectangle brown 40 200 & moveDown 80]
+--   main = picture [circle green 100 |> moveUp 100, rectangle brown 40 200 |> moveDown 80]
 --
 -- The picture fills the window. (0, 0) is in the middle, x grows to the right
 -- and y up, and each shape is made there and then moved. A shape covers those
 -- before it in the list.
 module Vef.Playground
-  ( picture, animation, game, (&)
+  ( picture, animation, game
     -- shapes
   , Shape, circle, oval, square, rectangle, triangle, pentagon, hexagon, octagon, polygon, image, words, group
   , move, moveX, moveY, moveUp, moveDown, moveLeft, moveRight, scale, rotate, fade
@@ -34,12 +34,6 @@ import Vef.Html (style)
 import Vef.Number (shown)
 import qualified Vef.Svg as Svg
 import Vef.Svg (Html)
-
--- A value and then what is done to it: circle green 100 & moveUp 100.
-infixl 1 &
-
-(&) :: a -> (a -> b) -> b
-x & f = f x
 
 -- Shapes -----------------------------------------------------------------------
 

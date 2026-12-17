@@ -9,8 +9,8 @@ data Viking = Viking {x, y, vx, vy :: Double, facing :: String}
 view :: Computer -> Viking -> [Shape]
 view computer viking =
   [ rectangle (rgb 174 238 238) computer.screen.width computer.screen.height
-  , rectangle (rgb 74 163 41) computer.screen.width 100 & moveY bottom
-  , image 70 70 (drawing viking) & move viking.x (bottom + 84 + viking.y)
+  , rectangle (rgb 74 163 41) computer.screen.width 100 |> moveY bottom
+  , image 70 70 (drawing viking) |> move viking.x (bottom + 84 + viking.y)
   ]
   where
     bottom = computer.screen.bottom

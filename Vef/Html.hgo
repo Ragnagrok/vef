@@ -15,7 +15,7 @@
 --
 -- What is not here is made with node and attribute, and events with on.
 module Vef.Html
-  ( Html, Attribute, text, node, attribute, toString
+  ( Html, Attribute, text, node, attribute, toString, remember
     -- structure
   , div, span, p, h1, h2, h3, h4, h5, h6, main_, section, article, header, footer, nav, aside
   , a, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
@@ -24,7 +24,7 @@ module Vef.Html
     -- forms
   , form, fieldset, legend, label, input, textarea, button, select, option, progress
     -- attributes
-  , class_, id_, style, title, lang, hidden, href, target, src, alt, width, height
+  , keyed, class_, id_, style, title, lang, hidden, href, target, src, alt, width, height
   , type_, name, value, checked, placeholder, disabled, readonly, required, autofocus, multiple, accept, selected
   , min_, max_, step, rows, cols, for_, action, colspan, rowspan, tabindex, role, aria
     -- events
@@ -125,6 +125,15 @@ option = node "option"
 progress = node "progress"
 
 -- Attributes -------------------------------------------------------------------
+
+-- Which one it is among those next to it. An element of a list that changes
+-- its place, or has others put before it, goes on being the same: what is
+-- written in its fields, the focus, its animation; and the rest of the list
+-- is not touched.
+--
+--   ul [] [li [keyed (show task.id)] [text task.name] | task <- tasks]
+keyed :: String -> Attribute msg
+keyed = Key
 
 -- An attribute by its name: attribute "data-id" "7".
 attribute :: String -> String -> Attribute msg

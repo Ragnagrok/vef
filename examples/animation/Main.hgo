@@ -6,7 +6,7 @@ main = animation view
 
 view :: Time -> [Shape]
 view time =
-  [ octagon darkGray 36 & moveLeft 100 & rotate (spin 3 time)
-  , octagon darkGray 36 & moveRight 100 & rotate (spin 3 time)
-  , rectangle red 300 80 & moveUp (wave 50 54 2 time) & rotate (zigzag (-2) 2 8 time)
+  [ octagon darkGray 36 |> moveLeft 100 |> rotate (spin 3 time)
+  , octagon darkGray 36 |> moveRight 100 |> rotate (spin 3 time)
+  , rectangle red 300 80 |> moveUp (wave 50 54 2 time) |> rotate (zigzag (-2) 2 8 time)
   ]

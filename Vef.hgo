@@ -37,7 +37,7 @@ import Control.Exception (try)
 import Control.Monad
 import Data.IORef
 import Data.Time (Time, addSeconds, fromUnix, local)
-import Data.Vector (Vector)
+import Data.Vector (Vector, fromList)
 import Vef.Event (Event, number, bool)
 import Vef.Tree
 
@@ -187,12 +187,12 @@ pageWith p = do
         new <- p.view <$> readIORef model
         node <- goChild root 0
         writeIORef seen new
-        mapM_ (apply node) (diff old new)
-        listen new
+        mapM_ (apply hears node) (diff old new)
+        goFlush
 
-    listen html = do
+    hears event = do
       known <- readIORef listening
-      forM_ [e | e <- listened html, notElem e known] $ \event -> do
+      unless (elem event known) $ do
         modifyIORef listening (event :)
         goListen root event (\e path bubbles -> safely (heard event e (foldr (:) [] path) bubbles))
 
@@ -225,8 +225,8 @@ pageWith p = do
 
   safely $ do
     html <- readIORef seen
-    goAppend root =<< create html
-    listen html
+    goAppend root =<< create hears html
+    goFlush
     subscribe model0
     mapM_ execute commands0
   forever (threadDelay 3600000000)
@@ -242,15 +242,22 @@ numbered subs = go [] subs
 
 -- The browser's page -----------------------------------------------------------
 
-create :: Html msg -> IO Node
-create = \case
+-- They are not made one by one, since to cross from WebAssembly to the browser
+-- takes longer than most of them: goFlush has them all made at once.
+create :: (String -> IO ()) -> Html msg -> IO Node
+create hears = \case
   Text s -> goText s
+  Remember _ _ html -> create hears html
   Node space tag attributes children -> do
     node <- goElement (space == SvgSpace) tag
     mapM_ (set node) attributes
-    forM_ children (\c -> create c >>= goAppend node)
+    forM_ children (\c -> create hears c >>= goAppend node)
     -- a select has no option to choose before it has its options
-    forM_ attributes (\case Property q -> setProperty node q; Draw _ draw -> draw node; _ -> pure ())
+    forM_ attributes $ \case
+      Property q -> setProperty node q
+      Draw _ draw -> goReal node >>= draw
+      On event _ _ -> hears event
+      _ -> pure ()
     pure node
 
 set :: Node -> Attribute msg -> IO ()
@@ -264,9 +271,9 @@ setProperty node = \case
   Value s -> goSetValue node s
   Checked on -> goSetChecked node on
 
-apply :: Node -> Patch msg -> IO ()
-apply node = \case
-  Replace html -> create html >>= goReplace node
+apply :: (String -> IO ()) -> Node -> Patch msg -> IO ()
+apply hears node = \case
+  Replace html -> create hears html >>= goReplace node
   SetText s -> goSetText node s
   SetAttribute k v -> goSetAttribute node k v
   RemoveAttribute k -> goRemoveAttribute node k
@@ -275,12 +282,18 @@ apply node = \case
   SetProperty q -> setProperty node q
   RemoveProperty (Value _) -> goSetValue node ""
   RemoveProperty (Checked _) -> goSetChecked node False
-  Redraw draw -> draw node
-  Append children -> forM_ children (\c -> create c >>= goAppend node)
+  Redraw draw -> goReal node >>= draw
+  Hear event -> hears event
+  Append children -> forM_ children (\c -> create hears c >>= goAppend node)
   Keep n -> goKeep node n
-  Child i patches -> goChild node i >>= \child -> mapM_ (apply child) patches
+  Arrange i n slots -> do
+    -- a loop, with the last first: a long forM would be as many calls deep
+    nodes <- foldM (\done slot -> (: done) <$> (case slot of Was j -> goChild node j; New c -> create hears c)) [] slots
+    goArrange node i n (fromList (map (\case Was j -> j; New _ -> -1) slots)) (fromList (reverse nodes))
+  Child i patches -> goChild node i >>= \child -> mapM_ (apply hears child) patches
 
-type Node = Canvas
+-- An element or a text, until the next goFlush.
+foreign import go type "github.com/Ragnagrok/vef/dom.Node" Node
 foreign import go type "github.com/Ragnagrok/vef/dom.Off" Off
 
 foreign import go "github.com/Ragnagrok/vef/dom.Root" goRoot :: IO Node
@@ -295,8 +308,11 @@ foreign import go "github.com/Ragnagrok/vef/dom.SetChecked" goSetChecked :: Node
 foreign import go "github.com/Ragnagrok/vef/dom.SetText" goSetText :: Node -> String -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Append" goAppend :: Node -> Node -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Keep" goKeep :: Node -> Int -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Arrange" goArrange :: Node -> Int -> Int -> Vector Int -> Vector Node -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Child" goChild :: Node -> Int -> IO Node
 foreign import go "github.com/Ragnagrok/vef/dom.Replace" goReplace :: Node -> Node -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Flush" goFlush :: IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Real" goReal :: Node -> IO Canvas
 foreign import go "github.com/Ragnagrok/vef/dom.Listen" goListen :: Node -> String -> (Event -> Vector Int -> Bool -> IO ()) -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Prevent" goPrevent :: Event -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.NextFrame" goNextFrame :: IO () -> IO ()

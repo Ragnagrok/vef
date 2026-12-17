@@ -5,7 +5,7 @@ main :: IO ()
 main = game view update (0, 0)
 
 view :: Computer -> (Double, Double) -> [Shape]
-view _ (x, y) = [square blue 40 & move x y]
+view _ (x, y) = [square blue 40 |> move x y]
 
 update :: Computer -> (Double, Double) -> (Double, Double)
 update computer (x, y) = (x + toX computer.keyboard, y + toY computer.keyboard)

@@ -1,0 +1,62 @@
+-- The page of js-framework-benchmark, to measure Vef and to try long lists:
+-- check.sh drives it in a browser with ten thousand rows.
+import Data.Vector (Vector, fromList, (!?))
+import Data.Maybe (fromMaybe)
+import Prelude hiding (div, span)
+import Vef
+import Vef.Html
+
+data Row = Row {id :: Int, label :: String}
+
+data Model = Model {rows :: [Row], next :: Int, chosen :: Int}
+
+data Msg = Create Int | Add Int | Update | Clear | Swap | Select Int | Remove Int
+
+main :: IO ()
+main = page Page {start = Model {rows = [], next = 1, chosen = 0}, update, view}
+
+adjectives, colours, nouns :: Vector String
+adjectives = fromList ["pretty", "large", "big", "small", "tall", "short", "long", "handsome", "plain", "quaint", "clean", "elegant", "easy", "angry", "crazy", "helpful", "mushy", "odd", "unsightly", "adorable", "important", "inexpensive", "cheap", "expensive", "fancy"]
+colours = fromList ["red", "yellow", "blue", "green", "pink", "brown", "purple", "brown", "white", "black", "orange"]
+nouns = fromList ["table", "chair", "house", "bbq", "desk", "car", "pony", "cookie", "sandwich", "burger", "pizza", "mouse", "keyboard"]
+
+pick :: Vector String -> Int -> String
+pick v n = fromMaybe "" (v !? (n `mod` length v))
+
+build :: Int -> Int -> [Row]
+build from n = [Row {id = i, label = pick adjectives (i * 7) ++ " " ++ pick colours (i * 5) ++ " " ++ pick nouns (i * 3)} | i <- [from .. from + n - 1]]
+
+update :: Msg -> Model -> Model
+update msg model = case msg of
+  Create n -> model {rows = build model.next n, next = model.next + n, chosen = 0}
+  Add n -> model {rows = model.rows ++ build model.next n, next = model.next + n}
+  Update -> model {rows = [if i `mod` 10 == 0 then row {label = row.label ++ " !!!"} else row | (i, row) <- zip [0 :: Int ..] model.rows]}
+  Clear -> model {rows = []}
+  Swap -> model {rows = swap model.rows}
+  Select i -> model {chosen = i}
+  Remove i -> model {rows = filter (\row -> row.id /= i) model.rows}
+
+swap :: [Row] -> [Row]
+swap rows = case (drop 1 rows, drop 998 rows) of
+  (a : _, b : _) -> [if i == 1 then b else if i == 998 then a else row | (i, row) <- zip [0 :: Int ..] rows]
+  _ -> rows
+
+view :: Model -> Html Msg
+view model = div [class_ "container"]
+  [ div [class_ "jumbotron"]
+      [ control "run" "Create 1,000 rows" (Create 1000), control "runlots" "Create 10,000 rows" (Create 10000), control "add" "Append 1,000 rows" (Add 1000)
+      , control "update" "Update every 10th row" Update, control "clear" "Clear" Clear, control "swaprows" "Swap Rows" Swap
+      ]
+  , table [class_ "table"] [tbody [] [remember (show row.id) (row, row.id == model.chosen) (viewRow (row.id == model.chosen) row) | row <- model.rows]]
+  ]
+
+control :: String -> String -> Msg -> Html Msg
+control name says msg = button [type_ "button", class_ "btn", id_ name, onClick msg] [text says]
+
+viewRow :: Bool -> Row -> Html Msg
+viewRow chosen row = tr [class_ (if chosen then "danger" else "")]
+  [ td [class_ "col-md-1"] [text (show row.id)]
+  , td [class_ "col-md-4"] [a [onClick (Select row.id)] [text row.label]]
+  , td [class_ "col-md-1"] [a [onClick (Remove row.id)] [span [class_ "glyphicon glyphicon-remove", aria "hidden" "true"] []]]
+  , td [class_ "col-md-6"] []
+  ]

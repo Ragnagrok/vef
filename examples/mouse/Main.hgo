@@ -7,6 +7,6 @@ main = game view (\_ memory -> memory) ()
 view :: Computer -> () -> [Shape]
 view computer _ =
   [ circle lightPurple 30
-      & move computer.mouse.x computer.mouse.y
-      & fade (if computer.mouse.down then 0.2 else 1)
+      |> move computer.mouse.x computer.mouse.y
+      |> fade (if computer.mouse.down then 0.2 else 1)
   ]
