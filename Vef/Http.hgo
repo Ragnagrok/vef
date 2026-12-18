@@ -6,9 +6,15 @@
 --
 -- A browser only lets a page read what its own server has, and what others say
 -- that any page may.
-module Vef.Http (Error (..), get, getJson, post, postJson) where
+--
+-- ask makes a call of a record that the page and its server share
+-- (Network.HTTP.Call), to the server the page came from:
+--
+--   Add -> (model, [perform (Added <$> ask calls.add model.typed)])
+module Vef.Http (Error (..), get, getJson, post, postJson, ask) where
 
 import Data.Json (FromJson, ToJson, decode, encode)
+import Network.HTTP.Call (Call, callPath)
 
 data Error
   = NoAnswer String      -- there is no network, or the page may not read it
@@ -29,6 +35,12 @@ post url contentType body = send "POST" url contentType body
 
 postJson :: (ToJson a, FromJson b) => String -> a -> IO (Either Error b)
 postJson url x = (>>= read') <$> post url "application/json" (encode x)
+
+-- A call to the page's own server, with what it takes; the answer is what it
+-- gives. A call the server refuses is a BadStatus: 401 without a user, 403
+-- for one it does not let.
+ask :: (ToJson a, FromJson b) => Call a b -> a -> IO (Either Error b)
+ask c x = postJson (callPath c) x
 
 read' :: FromJson a => String -> Either Error a
 read' body = either (Left . BadBody) Right (decode body)

@@ -12,7 +12,7 @@ type JSFile struct{ name, mime, text string }
 
 func (f JSFile) Name() string { return f.name }
 func (f JSFile) Type() string { return f.mime }
-func (f JSFile) Size() int    { return len(f.text) }
+func (f JSFile) Size() Int    { return Int(len(f.text)) }
 
 func FromJSON(text string) Value {
 	var v any
@@ -35,9 +35,9 @@ func String(path string, v Value) string  { s, _ := at(path, v).(string); return
 func Number(path string, v Value) float64 { n, _ := at(path, v).(float64); return n }
 func Bool(path string, v Value) bool      { b, _ := at(path, v).(bool); return b }
 
-func FileCount(v Value) int { return len(files(v)) }
+func FileCount(v Value) Int { return Int(len(files(v))) }
 
-func File(v Value, i int) JSFile {
+func File(v Value, i Int) JSFile {
 	m, _ := files(v)[i].(map[string]any)
 	f := Value{m}
 	return JSFile{String("name", f), String("type", f), String("text", f)}
@@ -61,7 +61,7 @@ type Off struct{}
 func (Off) Stop() {}
 
 type Response struct {
-	Status int
+	Status Int
 	Body   string
 }
 
@@ -70,7 +70,7 @@ func Choose(string, bool) Files                     { needsBrowser(); return nil
 func Root() Node                                    { needsBrowser(); return 0 }
 func Flush()                                        {}
 func Real(Node) Value                               { needsBrowser(); return Value{} }
-func Listen(Node, string, func(Value, []int, bool)) { needsBrowser() }
+func Listen(Node, string, func(Value, []Int, bool)) { needsBrowser() }
 func Prevent(Value)                                 {}
 func NextFrame(func())                              { needsBrowser() }
 func On(string, string, func(Value)) Off            { needsBrowser(); return Off{} }

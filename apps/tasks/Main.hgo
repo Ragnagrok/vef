@@ -1,0 +1,50 @@
+-- A list of tasks kept by a server, which the page asks with the calls of
+-- Api: the types of what they take and give are the server's, and a call
+-- that does not exist does not compile.
+import Api
+import Prelude hiding (div)
+import Vef
+import Vef.Html
+import Vef.Http (Error (..), ask)
+
+main :: IO ()
+main = pageWith PageWith {start = (Model [] "" "", [perform (Got <$> ask api.tasks ())]), update, subscriptions = \_ -> [], view}
+
+data Model = Model {tasks :: [Task], typed :: String, problem :: String}
+
+data Msg
+  = Typed String
+  | Add
+  | Toggle Int
+  | Clear
+  | Got (Either Error [Task])
+  | Added (Either Error (Either String [Task]))
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update msg model = case msg of
+  Typed s -> (model {typed = s}, [])
+  Add -> (model, [perform (Added <$> ask api.add model.typed)])
+  Toggle n -> (model, [perform (Got <$> ask api.toggle n)])
+  Clear -> (model, [perform (Got <$> ask api.clear ())])
+  Got (Right ts) -> (model {tasks = ts, problem = ""}, [])
+  Added (Right (Right ts)) -> (model {tasks = ts, typed = "", problem = ""}, [])
+  Added (Right (Left why)) -> (model {problem = why}, [])
+  Got (Left e) -> (model {problem = failed e}, [])
+  Added (Left e) -> (model {problem = failed e}, [])
+
+failed :: Error -> String
+failed = \case
+  NoAnswer _ -> "the server does not answer"
+  BadStatus n _ -> "the server refused it (" ++ show n ++ ")"
+  BadBody _ -> "the server answered something else"
+
+view :: Model -> Html Msg
+view model =
+  div []
+    [ h2 [] [text "Tasks"]
+    , input [placeholder "What is next?", value model.typed, onInput Typed] []
+    , button [onClick Add] [text "Add"]
+    , p [class_ "problem"] [text model.problem]
+    , ul [] [li [keyed (show t.id)] [label [] [input [type_ "checkbox", checked t.done, onClick (Toggle t.id)] [], text (" " ++ t.title)]] | t <- model.tasks]
+    , button [onClick Clear] [text "Clear the done ones"]
+    ]

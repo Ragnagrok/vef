@@ -40,6 +40,10 @@ go run ./cmd/vef serve examples/buttons        # and open http://localhost:8080
 go run ./cmd/vef web examples/buttons -o out   # or leave the page in out/
 ```
 
+`-tinygo` builds the page with [TinyGo](https://tinygo.org), which has to be installed (or `TINYGO`
+say where it is): some 130 KB compressed in place of 750, as fast, and some seconds more to build.
+A page that stops threads (`timeout`, `race`, `withAsync`, `cancel`) cannot be built so.
+
 An example is a directory with its `Main.hgo` and the files its page asks for. They are Elm's, but
 for two: Mario is a viking here and Thwomp a runestone, since those drawings are Nintendo's.
 [`examples/examples.json`](examples/examples.json) has them in Elm's order.
@@ -64,13 +68,25 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 | `Vef.hgo`, `Vef/` | the modules |
 | `dom/`, `gl/` | the Go they call: the browser's page, and WebGL |
 | `bench/` | a table of thousands of rows, as js-framework-benchmark's |
+| `apps/tasks/` | a page and its server, which share the calls of `Api.hgo` |
 | `cmd/vef/` | what builds a page and shows it |
 | `VefTest.hgo` | the tests that need no browser (`hago test`) |
 | `tools/browser.mjs` | drives each example in a browser |
+| `tools/app.mjs` | drives `apps/tasks` and its server in a browser |
 | `tools/art.py` | draws the examples' images |
 
 `./check.sh` runs the tests, checks the formatting, and builds every example. With a browser,
 `npm install --no-save playwright && npx playwright install chromium`, it also drives them.
+
+## A page and its server
+
+[`apps/tasks`](apps/tasks) shares with its server a record of the calls it answers
+(`Network.HTTP.Call`), and the page makes them with `Vef.Http.ask`:
+
+```sh
+go run ./cmd/vef web apps/tasks                       # the page, into apps/tasks/web
+hago run apps/tasks/Server.hgo apps/tasks/web 8080    # and its server
+```
 
 ## What is not here
 

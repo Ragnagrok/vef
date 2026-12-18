@@ -14,8 +14,8 @@ func Shown(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
 // Files are those a user chose.
 type Files []JSFile
 
-func (f Files) Len() int        { return len(f) }
-func (f Files) At(i int) JSFile { return f[i] }
+func (f Files) Len() Int        { return Int(len(f)) }
+func (f Files) At(i Int) JSFile { return f[i] }
 
 func steps(path string) []string {
 	if path == "" {

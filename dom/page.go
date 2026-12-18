@@ -126,11 +126,11 @@ func SetChecked(n Node, on bool) {
 }
 
 func Append(n, child Node)      { ops = append(ops, opAppend, int32(n), int32(child)) }
-func Keep(n Node, count int)    { ops = append(ops, opKeep, int32(n), int32(count)) }
+func Keep(n Node, count Int)    { ops = append(ops, opKeep, int32(n), int32(count)) }
 func Replace(n, with Node)      { ops = append(ops, opReplace, int32(n), int32(with)) }
-func removeChild(n Node, i int) { ops = append(ops, opRemoveChild, int32(n), int32(i)) }
+func removeChild(n Node, i Int) { ops = append(ops, opRemoveChild, int32(n), int32(i)) }
 
-func Child(n Node, i int) Node {
+func Child(n Node, i Int) Node {
 	c := newNode()
 	ops = append(ops, opChild, int32(c), int32(n), int32(i))
 	return c
@@ -140,7 +140,7 @@ func Child(n Node, i int) Node {
 // were. was says which child each one is now, or -1 for a new one. Those that
 // are already in order stay, as many as can be, since moving an element stops
 // its animation and takes the focus from a field.
-func Arrange(n Node, i, count int, was []int, children []Node) {
+func Arrange(n Node, i, count Int, was []Int, children []Node) {
 	after := Child(n, i+count) // or nothing, at the end
 	kept := make([]bool, count)
 	for _, w := range was {
@@ -164,7 +164,7 @@ func Arrange(n Node, i, count int, was []int, children []Node) {
 
 // stay says which of these need not move for all to be in order: those of a
 // longest run that only grows. -1 is one that was not there.
-func stay(was []int) []bool {
+func stay(was []Int) []bool {
 	stays := make([]bool, len(was))
 	before := make([]int, len(was))
 	var ends []int // where the run of each length that ends lowest ends

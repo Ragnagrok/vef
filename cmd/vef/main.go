@@ -3,6 +3,11 @@
 //	vef web DIR [-o OUT]      build the program in DIR as a web page into OUT (DIR/web by default)
 //	vef serve DIR [PORT]      build it and show it on localhost (8080 by default)
 //
+// With -tinygo, either builds the page with TinyGo, which makes it a sixth of
+// the size, and takes some seconds more: TINYGO is the command, tinygo on the
+// PATH if it is not set. Its int has 32 bits there, so hago is asked for Go
+// whose Int is int64 (HAGO_INT=64).
+//
 // DIR has the program, Main.hgo, with the modules it imports and the files the
 // page asks for (images, data), which are copied next to it. If there is an
 // index.html it is the page; if not, one that only starts the program, in the
@@ -25,11 +30,22 @@ import (
 //go:embed index.html
 var index string
 
-const usage = `usage: vef web DIR [-o OUT]    build the program in DIR as a web page
-       vef serve DIR [PORT]   build it and show it on localhost (8080)`
+const usage = `usage: vef web DIR [-o OUT] [-tinygo]    build the program in DIR as a web page
+       vef serve DIR [PORT] [-tinygo]   build it and show it on localhost (8080)
+-tinygo builds it with TinyGo: a sixth of the size, and slower to build`
+
+// whether the page is built with TinyGo
+var tiny bool
 
 func main() {
-	args := os.Args[1:]
+	var args []string
+	for _, a := range os.Args[1:] {
+		if a == "-tinygo" {
+			tiny = true
+		} else {
+			args = append(args, a)
+		}
+	}
 	var err error
 	switch {
 	case len(args) == 2 && args[0] == "web":
@@ -80,7 +96,11 @@ func web(dir, out string) error {
 	}
 	main := filepath.Join(build, "main.go")
 	// GOOS also for hago: the Go of a program with threads is another for a browser
-	if err := run("", []string{"GOOS=js"}, hago, append(compile, program, "-o", main)...); err != nil {
+	hagoEnv := []string{"GOOS=js"}
+	if tiny {
+		hagoEnv = append(hagoEnv, "HAGO_INT=64")
+	}
+	if err := run("", hagoEnv, hago, append(compile, program, "-o", main)...); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
@@ -90,17 +110,45 @@ func web(dir, out string) error {
 	if err != nil {
 		return err
 	}
-	// without this machine's paths or a build ID, so that the same program is the same bytes
-	if err := run(build, []string{"GOOS=js", "GOARCH=wasm"}, "go", "build", "-trimpath", "-ldflags=-s -w -buildid=", "-o", filepath.Join(out, "page.wasm"), "main.go"); err != nil {
-		return err
-	}
-	goroot, err := output(dir, "go", "env", "GOROOT")
-	if err != nil {
-		return err
-	}
-	start, err := os.ReadFile(filepath.Join(goroot, "lib", "wasm", "wasm_exec.js"))
-	if err != nil {
-		return err
+	var start []byte
+	if tiny {
+		tinygo := os.Getenv("TINYGO")
+		if tinygo == "" {
+			tinygo = "tinygo"
+		}
+		if _, err := exec.LookPath(tinygo); err != nil {
+			return errors.New("-tinygo needs TinyGo (tinygo.org), which is not on the PATH; TINYGO says where it is")
+		}
+		// more stack than its 64 KB, as deep as a browser lets calls go
+		c := exec.Command(tinygo, "build", "-target=wasm", "-no-debug", "-opt=2", "-stack-size=1MB", "-o", filepath.Join(out, "page.wasm"), "main.go")
+		c.Dir = build
+		if said, err := c.CombinedOutput(); err != nil {
+			if strings.Contains(string(said), "ProfLabel") {
+				return errors.New("this page stops threads (with timeout, race, withAsync or cancel), which needs something of Go that TinyGo does not have: build it without -tinygo")
+			}
+			os.Stderr.Write(said)
+			return err
+		}
+		root, err := output(dir, tinygo, "env", "TINYGOROOT")
+		if err != nil {
+			return err
+		}
+		// TinyGo's own, which its programs need
+		if start, err = os.ReadFile(filepath.Join(root, "targets", "wasm_exec.js")); err != nil {
+			return err
+		}
+	} else {
+		// without this machine's paths or a build ID, so that the same program is the same bytes
+		if err := run(build, []string{"GOOS=js", "GOARCH=wasm"}, "go", "build", "-trimpath", "-ldflags=-s -w -buildid=", "-o", filepath.Join(out, "page.wasm"), "main.go"); err != nil {
+			return err
+		}
+		goroot, err := output(dir, "go", "env", "GOROOT")
+		if err != nil {
+			return err
+		}
+		if start, err = os.ReadFile(filepath.Join(goroot, "lib", "wasm", "wasm_exec.js")); err != nil {
+			return err
+		}
 	}
 	if err := os.WriteFile(filepath.Join(out, "wasm_exec.js"), start, 0o644); err != nil {
 		return err

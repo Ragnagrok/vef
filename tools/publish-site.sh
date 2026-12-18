@@ -2,14 +2,15 @@
 # Copies Vef's page and its examples to the website, hago.ragnagrok.com, which
 # lives in the Ragnagrok/ragnagrok-web monorepo (apps/hago-book):
 #
-#   HAGO=path/to/hago tools/publish-site.sh ../ragnagrok-web
+#   HAGO=path/to/hago TINYGO=path/to/tinygo tools/publish-site.sh ../ragnagrok-web
 #
 #   docs/site.md             ->  content/vef.md
 #   examples/examples.json   ->  content/vef/examples.json
 #   examples/NAME/Main.hgo   ->  content/vef/NAME.hgo, the code next to each one
 #   examples/NAME, built     ->  public/vef/NAME/
 #
-# Then build and commit there. Each example is some 3.5 MB (1 MB compressed), and
+# Then build and commit there. The examples are built with TinyGo, on the PATH or
+# in TINYGO, which makes each some 0.6 MB (130 KB compressed) in place of 3.5, and
 # the site is a git repository. A build of the same sources is the same bytes, so
 # publishing again changes nothing that git sees.
 set -euo pipefail
@@ -28,7 +29,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 go build -o "$tmp/vef" ./cmd/vef
 for e in $there; do
-  "$tmp/vef" web "examples/$e" -o "$tmp/pages/$e"
+  "$tmp/vef" web "examples/$e" -o "$tmp/pages/$e" -tinygo
 done
 
 rm -rf "$app/public/vef" "$app/content/vef"

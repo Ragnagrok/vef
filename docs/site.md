@@ -81,6 +81,33 @@ tbody [] [remember (show row.id) (row, row.id == chosen) (viewRow chosen row) | 
 
 The last argument is `Lazy`, so it is only computed when it is needed.
 
+## Its server
+
+A page and its server, both in Hago, can share a module that says which calls the server answers,
+and what each takes and gives (`Network.HTTP.Call`, of Hago's library):
+
+```haskell
+data Api f = Api
+  { tasks :: f () [Task]
+  , add   :: f String (Either String [Task])
+  }
+  deriving (Calls)
+
+api :: Api Call
+api = calls
+```
+
+The page makes a call as a command, and gets what the server gave as a message:
+
+```haskell
+Add -> (model, [perform (Added <$> ask api.add model.typed)])
+```
+
+A call the server does not have does not compile, nor does a server that forgets to answer one.
+What travels is JSON, read at the type the record says, on both sides.
+[`apps/tasks`](https://github.com/Ragnagrok/vef/tree/main/apps/tasks) is a list of tasks kept by
+its server, the page, the server, and the module they share.
+
 ## What there is
 
 | Module | |
@@ -88,7 +115,7 @@ The last argument is `Lazy`, so it is only computed when it is needed.
 | `Vef` | `page`, `pageWith`, commands and subscriptions |
 | `Vef.Html`, `Vef.Svg` | the elements, their attributes and their events |
 | `Vef.Event`, `Vef.File` | what an event says, and the files a user gives |
-| `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)` |
+| `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)`, and `ask` for a call of its own |
 | `Vef.WebGL`, `Vef.Vector` | triangles, shaders and textures, and the matrices that move them |
 | `Vef.Playground` | pictures, animations and games with nothing to know of web pages |
 | `Vef.Tree` | how a page changes, as pure functions |
@@ -120,5 +147,12 @@ The last line builds the program in this directory, `Main.hgo`, and shows it at
 `http://localhost:8080`. With `web` in place of `serve` it leaves the page in a directory, to put
 on any server.
 
-Each page carries Go's runtime and collector, so it is much bigger than one of Elm's: nearly 1 MB
-on the way to the browser, compressed. Once there, it starts in a few hundredths of a second.
+Each page carries Go's runtime and collector, so it is bigger than one of Elm's: some 750 KB on the
+way to the browser, compressed. With [TinyGo](https://tinygo.org) installed, `-tinygo` makes it
+some 130 KB, as fast, and takes a few seconds more to build:
+
+```sh
+go run github.com/Ragnagrok/vef/cmd/vef web . -tinygo
+```
+
+Once there, it starts in a few hundredths of a second.

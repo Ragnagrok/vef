@@ -1,0 +1,22 @@
+-- What the page and its server agree on: the calls the server answers, and
+-- what each takes and gives. Both import this module.
+module Api (Api (..), Task (..), api) where
+
+import Data.Json
+import Network.HTTP.Call (Call, Calls (..))
+
+data Task = Task {id :: Int, title :: String, done :: Bool}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Api f = Api
+  { tasks :: f () [Task]
+  , add :: f String (Either String [Task])
+  , toggle :: f Int [Task]
+  , clear :: f () [Task]
+  }
+  deriving (Calls)
+
+-- The calls, each by its name, for the page: with its type, api.add is the
+-- add of Api, and not a field of the same name of another record.
+api :: Api Call
+api = calls

@@ -105,11 +105,11 @@ func Real(n Node) Value {
 // element is (the position of each child from root's first, whose own is not
 // said) and whether those around it hear it too. It does on the way down, when
 // also those that do not bubble pass by root.
-func Listen(_ Node, event string, f func(Value, []int, bool)) {
+func Listen(_ Node, event string, f func(Value, []Int, bool)) {
 	root := rootValue
 	root.Call("addEventListener", event, js.FuncOf(func(_ Value, args []Value) any {
 		e := args[0]
-		var path []int
+		var path []Int
 		for n := e.Get("target"); ; {
 			parent := n.Get("parentNode")
 			if parent.IsNull() || n.Equal(root) {
@@ -122,7 +122,7 @@ func Listen(_ Node, event string, f func(Value, []int, bool)) {
 			for s := n.Get("previousSibling"); !s.IsNull(); s = s.Get("previousSibling") {
 				i++
 			}
-			path = append([]int{i}, path...)
+			path = append([]Int{Int(i)}, path...)
 			n = parent
 		}
 		f(e, path, e.Get("bubbles").Bool())
@@ -254,7 +254,7 @@ func wait(promise Value) (Value, error) {
 }
 
 type Response struct {
-	Status int
+	Status Int
 	Body   string
 }
 
@@ -272,7 +272,7 @@ func Fetch(method, url, contentType, body string) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{r.Get("status").Int(), text.String()}, nil
+	return Response{Int(r.Get("status").Int()), text.String()}, nil
 }
 
 // --- files ---
@@ -281,7 +281,7 @@ type JSFile struct{ v Value }
 
 func (f JSFile) Name() string { return f.v.Get("name").String() }
 func (f JSFile) Type() string { return f.v.Get("type").String() }
-func (f JSFile) Size() int    { return f.v.Get("size").Int() }
+func (f JSFile) Size() Int    { return Int(f.v.Get("size").Int()) }
 
 func list(files Value) Files {
 	if files.Type() != js.TypeObject {
@@ -301,8 +301,8 @@ func eventFiles(e Value) Files {
 	return list(at("target.files", e))
 }
 
-func FileCount(e Value) int      { return len(eventFiles(e)) }
-func File(e Value, i int) JSFile { return eventFiles(e)[i] }
+func FileCount(e Value) Int      { return Int(len(eventFiles(e))) }
+func File(e Value, i Int) JSFile { return eventFiles(e)[i] }
 
 // Choose opens the browser's window to choose files, and waits for them.
 func Choose(accept string, many bool) Files {

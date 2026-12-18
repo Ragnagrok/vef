@@ -11,10 +11,11 @@ type Mesh struct {
 	data    []float32
 }
 
-func NewMesh(names []string, sizes []int, data []float64) *Mesh {
-	m := &Mesh{names: names, sizes: sizes, data: make([]float32, len(data))}
+func NewMesh(names []string, sizes []Int, data []float64) *Mesh {
+	m := &Mesh{names: names, data: make([]float32, len(data))}
 	for _, n := range sizes {
-		m.stride += n
+		m.sizes = append(m.sizes, int(n))
+		m.stride += int(n)
 	}
 	if m.stride > 0 {
 		m.corners = len(data) / m.stride
