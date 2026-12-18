@@ -1,0 +1,28 @@
+-- Where the page can be, and its addresses.
+module Route (Route (..), Which (..), to, from) where
+
+import Vef.Url
+
+data Route
+  = Tasks Which
+  | One Int
+  deriving (Eq, Show)
+
+data Which = Every | Open | Done
+  deriving (Eq, Show, Enum, Bounded)
+
+-- A route that is new and has no address does not compile.
+to :: Route -> Url
+to = \case
+  Tasks Every -> at []
+  Tasks Open -> at ["open"]
+  Tasks Done -> at ["done"]
+  One n -> at ["tasks", show n]
+
+from :: Url -> Maybe Route
+from url = case url.path of
+  [] -> Just (Tasks Every)
+  ["open"] -> Just (Tasks Open)
+  ["done"] -> Just (Tasks Done)
+  ["tasks", n] -> One <$> read n
+  _ -> Nothing

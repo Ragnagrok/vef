@@ -25,8 +25,8 @@
 --
 -- go run github.com/Ragnagrok/vef/cmd/vef serve DIR shows the program in DIR.
 module Vef
-  ( display, page, Page (..), pageWith, PageWith (..)
-  , Cmd, perform, perform_
+  ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..)
+  , Cmd, perform, perform_, goTo, goToInstead, goBack
   , Sub, every, onAnimationFrame, onAnimationFrameDelta, onResize, onVisibilityChange
   , onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp, preventing
   , windowSize
@@ -38,8 +38,9 @@ import Control.Monad
 import Data.IORef
 import Data.Time (Time, addSeconds, fromUnix, local)
 import Data.Vector (Vector, fromList)
-import Vef.Event (Event, number, bool)
+import Vef.Event (Event, number, bool, string)
 import Vef.Tree
+import Vef.Url (Url, address, fromAddress)
 
 -- A page that does not change.
 display :: Html () -> IO ()
@@ -70,6 +71,37 @@ data PageWith model msg = PageWith
   , view          :: model          -> Html msg
   }
 
+-- A program of several pages, each with an address (Vef.Url): it is started at
+-- the one the browser has, and told when it is at another, by a link of
+-- Vef.Html's, by goTo, or by the browser's own buttons. Only the address is
+-- another: the program is the same, and so is its model.
+--
+--   main = pages Pages {start = \url -> (Model (from url) [], []), update, subscriptions = \_ -> [], title, view, moved = Moved}
+--
+--   Moved url -> (model {route = from url}, [])
+--
+-- The server has to answer with this page at any of them (orPage, in
+-- Network.HTTP.Server), and the page has to say where the first of them is, if
+-- the browser can begin at another: vef web DIR -base /.
+data Pages model msg = Pages
+  { start         :: Url  -> (model, [Cmd msg])
+  , update        :: msg  -> model -> (model, [Cmd msg])
+  , subscriptions :: model          -> [Sub msg]
+  , title         :: model          -> String -- the browser's, of the window and of the history
+  , view          :: model          -> Html msg
+  , moved         :: Url -> msg
+  }
+
+pages :: Pages model msg -> IO ()
+pages p = do
+  url <- goHere
+  running (Just p.title) PageWith
+    { start = p.start (fromAddress url)
+    , update = p.update
+    , subscriptions = \model -> Sub "move" goMoves (p.moved . fromAddress . string "") : p.subscriptions model
+    , view = p.view
+    }
+
 -- Commands ---------------------------------------------------------------------
 
 -- Something to do, whose result comes back as a message.
@@ -86,6 +118,16 @@ perform io = Cmd (Just <$> io)
 -- One with nothing to tell.
 perform_ :: IO () -> Cmd msg
 perform_ io = Cmd (Nothing <$ io)
+
+-- To another address of a program of pages, as a link would; or instead of the
+-- one there is, to which the browser's button does not go back: for what is
+-- being searched for, at each letter. goBack is that button.
+goTo, goToInstead :: Url -> Cmd msg
+goTo url = perform_ (goMove (address url) False)
+goToInstead url = perform_ (goMove (address url) True)
+
+goBack :: Cmd msg
+goBack = perform_ goHistoryBack
 
 -- Subscriptions ----------------------------------------------------------------
 
@@ -153,13 +195,17 @@ windowSize = (,) <$> goWidth <*> goHeight
 data Running = Running {name :: String, hear :: IORef (Event -> IO ()), off :: Off}
 
 pageWith :: PageWith model msg -> IO ()
-pageWith p = do
+pageWith = running Nothing
+
+-- The program, and the title it gives the page, if it does.
+running :: Maybe (model -> String) -> PageWith model msg -> IO ()
+running titled p = do
   let (model0, commands0) = p.start
   root <- goRoot
   model <- newIORef model0
   seen <- newIORef (p.view model0) -- the view that the browser has
   late <- newIORef False           -- whether the model is ahead of it
-  running <- newIORef []
+  subscribed <- newIORef []
   listening <- newIORef []
   failed <- newIORef False
   let -- a failure is said on the page, where nothing else happens any more
@@ -184,7 +230,9 @@ pageWith p = do
       when isLate $ do
         writeIORef late False
         old <- readIORef seen
-        new <- p.view <$> readIORef model
+        m <- readIORef model
+        let new = p.view m
+        mapM_ (\t -> goSetTitle (t m)) titled
         node <- goChild root 0
         writeIORef seen new
         mapM_ (apply hears node) (diff old new)
@@ -209,25 +257,30 @@ pageWith p = do
         unless how.stop (tell e rest)
 
     subscribe m = do
-      old <- readIORef running
+      old <- readIORef subscribed
       let wanted = numbered (p.subscriptions m)
       forM_ old $ \r -> unless (any ((== r.name) . fst) wanted) (goStop r.off)
       new <- forM wanted $ \(name, Sub _ begin f) -> do
-        -- a frame's message is painted in that frame, and not in the next
-        let hear e = send (f e) >> when (elem name ["frame", "delta"]) paint
+        -- a frame's message is painted in that frame, and not in the next; and
+        -- a move at once, for the browser to go where the page was
+        let hear e = do
+              send (f e)
+              when (elem name ["frame", "delta", "move"]) paint
+              when (name == "move") goArrive
         case [r | r <- old, r.name == name] of
           r : _ -> writeIORef r.hear hear >> pure r
           [] -> do
              ref <- newIORef hear
              off <- begin (\e -> safely (readIORef ref >>= \h -> h e))
              pure Running {name, hear = ref, off}
-      writeIORef running new
+      writeIORef subscribed new
 
   safely $ do
     html <- readIORef seen
     goAppend root =<< create hears html
     goFlush
     subscribe model0
+    forM_ titled $ \t -> goSetTitle (t model0) >> goArrive
     mapM_ execute commands0
   forever (threadDelay 3600000000)
 
@@ -323,4 +376,10 @@ foreign import go "github.com/Ragnagrok/vef/dom.Deltas" goDeltas :: (Event -> IO
 foreign import go ".Stop()" goStop :: Off -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Width" goWidth :: IO Double
 foreign import go "github.com/Ragnagrok/vef/dom.Height" goHeight :: IO Double
+foreign import go "github.com/Ragnagrok/vef/dom.Here" goHere :: IO String
+foreign import go "github.com/Ragnagrok/vef/dom.Moves" goMoves :: (Event -> IO ()) -> IO Off
+foreign import go "github.com/Ragnagrok/vef/dom.Move" goMove :: String -> Bool -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Back" goHistoryBack :: IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Arrive" goArrive :: IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.SetTitle" goSetTitle :: String -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Failed" goFailed :: String -> IO ()

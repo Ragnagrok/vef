@@ -18,7 +18,7 @@ module Vef.Html
   ( Html, Attribute, text, node, attribute, toString, remember
     -- structure
   , div, span, p, h1, h2, h3, h4, h5, h6, main_, section, article, header, footer, nav, aside
-  , a, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
+  , a, link, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
   , ul, ol, li, dl, dt, dd, table, caption, thead, tbody, tfoot, tr, th, td
   , img, figure, figcaption, canvas, audio, video, iframe, details, summary
     -- forms
@@ -36,7 +36,9 @@ import Prelude hiding (div, span)
 import Vef.Event (Event)
 import qualified Vef.Event as Event
 import Vef.Number (shown)
+import qualified Data.String as S
 import Vef.Tree
+import Vef.Url (Url, address)
 
 text :: String -> Html msg
 text s = Text s
@@ -70,6 +72,20 @@ a, br, hr, pre, code, blockquote, cite, strong, em, small, sub, sup, mark
   :: [Attribute msg] -> [Html msg] -> Html msg
 a = node "a"
 br = node "br"
+
+-- A link to another address of a program of pages (Vef's pages), which goes
+-- there without loading the page again: link (to Home) [] [text "Home"]. One
+-- to anywhere else is an a, with its href.
+link :: Url -> [Attribute msg] -> [Html msg] -> Html msg
+link url attributes children = node "a" (Attribute "href" (beside (address url)) : Attribute "data-vef" "" : attributes) children
+  where
+    -- from the first address, which may not be the server's
+    beside there = case S.stripPrefix "/" there of
+      Just "" -> "./"
+      Just rest | not (S.isPrefixOf "?" rest || S.isPrefixOf "#" rest) -> rest
+                | otherwise -> "./" ++ rest
+      Nothing -> there
+
 hr = node "hr"
 pre = node "pre"
 code = node "code"

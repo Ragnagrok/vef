@@ -3,6 +3,11 @@
 //	vef web DIR [-o OUT]      build the program in DIR as a web page into OUT (DIR/web by default)
 //	vef serve DIR [PORT]      build it and show it on localhost (8080 by default)
 //
+// With -base /PATH/, the page says that its first address is that one of the
+// server, as a program of several pages has to (Vef's pages), for the browser
+// to find it and what it asks for when it begins at another. serve says / by
+// itself, and gives the page at each address that has no file.
+//
 // With -tinygo, either builds the page with TinyGo, which makes it a sixth of
 // the size, and takes some seconds more: TINYGO is the command, tinygo on the
 // PATH if it is not set. Its int has 32 bits there, so hago is asked for Go
@@ -19,10 +24,12 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -30,20 +37,32 @@ import (
 //go:embed index.html
 var index string
 
-const usage = `usage: vef web DIR [-o OUT] [-tinygo]    build the program in DIR as a web page
-       vef serve DIR [PORT] [-tinygo]   build it and show it on localhost (8080)
+const usage = `usage: vef web DIR [-o OUT] [-base /PATH/] [-tinygo]    build the program in DIR as a web page
+       vef serve DIR [PORT] [-tinygo]                  build it and show it on localhost (8080)
+-base says where in the server its first address is, for a program of several pages
 -tinygo builds it with TinyGo: a sixth of the size, and slower to build`
 
-// whether the page is built with TinyGo
-var tiny bool
+// whether the page is built with TinyGo, and where its first address is, if it
+// says it
+var (
+	tiny bool
+	base string
+)
 
 func main() {
 	var args []string
-	for _, a := range os.Args[1:] {
-		if a == "-tinygo" {
+	for given := os.Args[1:]; len(given) > 0; given = given[1:] {
+		switch {
+		case given[0] == "-tinygo":
 			tiny = true
-		} else {
-			args = append(args, a)
+		case given[0] == "-base" && len(given) > 1:
+			given = given[1:]
+			base = "/" + strings.Trim(given[0], "/") + "/"
+			if base == "//" {
+				base = "/"
+			}
+		default:
+			args = append(args, given[0])
 		}
 	}
 	var err error
@@ -161,7 +180,27 @@ func web(dir, out string) error {
 	if err := os.WriteFile(filepath.Join(out, "index.html"), []byte(page), 0o644); err != nil {
 		return err
 	}
-	return files(full, out)
+	if err := files(full, out); err != nil {
+		return err
+	}
+	if base == "" {
+		return nil
+	}
+	// in the program's own index.html too, if it has one
+	at := filepath.Join(out, "index.html")
+	b, err := os.ReadFile(at)
+	if err != nil {
+		return err
+	}
+	page = string(b)
+	if strings.Contains(page, "<base ") {
+		return nil
+	}
+	before, after, ok := strings.Cut(page, "<head>")
+	if !ok {
+		return errors.New("index.html has no <head>, where -base says the first address")
+	}
+	return os.WriteFile(at, []byte(before+"<head>\n<base href=\""+html.EscapeString(base)+"\">"+after), 0o644)
 }
 
 // files copies those the page asks for: all but Hago's and Go's source, what
@@ -204,6 +243,7 @@ func serve(dir, port string) error {
 		return err
 	}
 	defer os.RemoveAll(out)
+	base = "/"
 	if err := web(dir, out); err != nil {
 		return err
 	}
@@ -213,6 +253,10 @@ func serve(dir, port string) error {
 	return http.ListenAndServe(at, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// a page just built is not the one the browser has
 		w.Header().Set("Cache-Control", "no-store")
+		// an address of the program's own, and not a file
+		if _, err := os.Stat(filepath.Join(out, filepath.FromSlash(path.Clean(r.URL.Path)))); err != nil && path.Ext(r.URL.Path) == "" {
+			r.URL.Path = "/"
+		}
 		server.ServeHTTP(w, r)
 	}))
 }

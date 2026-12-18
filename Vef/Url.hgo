@@ -1,0 +1,86 @@
+-- The address of a page, taken apart: its path in parts, what comes after the
+-- ?, and what comes after the #. A program of several pages (Vef's pages) has
+-- a type for where it can be, and two functions between it and the address:
+--
+--   data Route = Home | Task Int | Search String
+--
+--   to :: Route -> Url
+--   to = \case
+--     Home     -> at []
+--     Task n   -> at ["tasks", show n]
+--     Search s -> at ["search"] |> withParam "q" s
+--
+--   from :: Url -> Maybe Route
+--   from url = case url.path of
+--     []           -> Just Home
+--     ["tasks", n] -> Task <$> read n
+--     ["search"]   -> Just (Search (param "q" url))
+--     _            -> Nothing
+--
+-- A new page without an address does not compile, since to has to say it. That
+-- from reads what to writes is a property: \r -> from (to r) === Just r.
+--
+-- The texts are as they are read: "a b" and not "a%20b", which only address
+-- writes and fromAddress reads.
+module Vef.Url (Url (..), at, param, withParam, withFragment, address, fromAddress) where
+
+import Data.Encoding (percentDecode, percentEncode)
+import qualified Data.String as S
+
+data Url = Url
+  { path     :: [String]
+  , query    :: [(String, String)]
+  , fragment :: String
+  }
+  deriving (Eq, Show)
+
+-- The address with this path. A part that is "", "." or ".." is lost on its
+-- way through a browser, so a text that someone writes goes better withParam.
+at :: [String] -> Url
+at parts = Url {path = parts, query = [], fragment = ""}
+
+-- What a parameter says, or "" if it is not there.
+param :: String -> Url -> String
+param name url = case lookup name url.query of
+  Just v -> v
+  Nothing -> ""
+
+-- With a parameter more, after those it has; one that says "" is left out.
+withParam :: String -> String -> Url -> Url
+withParam name value url
+  | value == "" = url
+  | otherwise = url {query = url.query ++ [(name, value)]}
+
+-- With the id of an element, to which the browser goes.
+withFragment :: String -> Url -> Url
+withFragment name url = url {fragment = name}
+
+-- As it is written: address (at ["tasks", "3"]) is "/tasks/3".
+address :: Url -> String
+address url = "/" ++ S.intercalate "/" (map percentEncode url.path) ++ asked ++ placed
+  where
+    asked = if null url.query then "" else "?" ++ S.intercalate "&" [percentEncode k ++ "=" ++ percentEncode v | (k, v) <- url.query]
+    placed = if url.fragment == "" then "" else "#" ++ percentEncode url.fragment
+
+-- As it is read, from its first /. Two that take to the same place, as /tasks
+-- and /tasks/, are the same.
+fromAddress :: String -> Url
+fromAddress text =
+  Url
+    { path = filter (/= "") (map decoded (S.splitOn "/" before))
+    , query = [(form k, form v) | part <- S.splitOn "&" asked, part /= "", let (k, v) = cut '=' part]
+    , fragment = decoded placed
+    }
+  where
+    (rest, placed) = cut '#' text
+    (before, asked) = cut '?' rest
+    form = decoded . S.replace "+" " "
+
+-- What is before the first of these characters, and after it.
+cut :: Char -> String -> (String, String)
+cut c s = (before, maybe "" snd (S.uncons after))
+  where (before, after) = S.break (== c) s
+
+-- What is not well written stays as it is.
+decoded :: String -> String
+decoded s = either (const s) id (percentDecode s)

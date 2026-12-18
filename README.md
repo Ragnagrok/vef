@@ -78,19 +78,20 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 `./check.sh` runs the tests, checks the formatting, and builds every example. With a browser,
 `npm install --no-save playwright && npx playwright install chromium`, it also drives them.
 
-## A page and its server
+## A page of several addresses, and its server
 
 [`apps/tasks`](apps/tasks) shares with its server a record of the calls it answers
-(`Network.HTTP.Call`), and the page makes them with `Vef.Http.ask`:
+(`Network.HTTP.Call`), and the page makes them with `Vef.Http.ask`. Each of its views has an address
+(`Vef.Url`, and `pages` of `Vef`), which the server answers with the same page, so `-base` says
+where the first of them is:
 
 ```sh
-go run ./cmd/vef web apps/tasks                       # the page, into apps/tasks/web
+go run ./cmd/vef web apps/tasks -base /               # the page, into apps/tasks/web
 hago run apps/tasks/Server.hgo apps/tasks/web 8080    # and its server
 ```
 
 ## What is not here
 
-- **One page:** no addresses that change as the program does (Elm's `Browser.application`).
 - **Dragging** is the browser's own events, and there is nothing for sound or storage.
 
 ## Licence

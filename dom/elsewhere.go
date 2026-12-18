@@ -84,3 +84,10 @@ func Fetch(string, string, string, string) (Response, error) {
 	needsBrowser()
 	return Response{}, nil
 }
+
+func Here() string          { needsBrowser(); return "" }
+func Moves(func(Value)) Off { needsBrowser(); return Off{} }
+func Move(string, bool)     { needsBrowser() }
+func Back()                 { needsBrowser() }
+func Arrive()               {}
+func SetTitle(string)       {}

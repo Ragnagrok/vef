@@ -1,7 +1,7 @@
 -- The server of the tasks: it answers the calls of Api, and gives the page,
 -- which vef web has built into a directory.
 --
---   go run ./cmd/vef web apps/tasks
+--   go run ./cmd/vef web apps/tasks -base /
 --   hago run apps/tasks/Server.hgo apps/tasks/web 8080
 import Api
 import Control.Concurrent
@@ -18,7 +18,7 @@ main = getArgs >>= \case
        Left why -> putStrLn why
        Right l -> do
          putStrLn ("serving on http://" ++ address l)
-         serveOn defaultSettings l (files "/" (directory page) : callRoutes (\_ -> pure (Just ())) (answers' box))
+         serveOn defaultSettings l (files "/" (orPage "index.html" (directory page)) : callRoutes (\_ -> pure (Just ())) (answers' box))
   _ -> putStrLn "usage: hago run Server.hgo PAGE-DIRECTORY PORT"
 
 -- Every call has its answer, or this does not compile.

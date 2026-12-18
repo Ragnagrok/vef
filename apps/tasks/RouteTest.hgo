@@ -1,0 +1,14 @@
+module RouteTest (everyRouteIsRead, anythingElseIsNot) where
+
+import Route
+import Test.QuickCheck
+import Vef.Url
+
+instance Arbitrary Route where
+  arbitrary = oneof [Tasks <$> elements [Every, Open, Done], One <$> arbitrary]
+
+everyRouteIsRead :: Route -> Property
+everyRouteIsRead r = from (fromAddress (address (to r))) === Just r
+
+anythingElseIsNot :: Property
+anythingElseIsNot = map (from . fromAddress) ["/tasks", "/tasks/x", "/open/1"] === [Nothing, Nothing, Nothing]

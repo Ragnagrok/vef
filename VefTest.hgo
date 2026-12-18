@@ -2,6 +2,7 @@
 module VefTest
   ( changesAreMade, nothingToChange, onlyTheText, keptByKey, clicksBubble, fieldsSayTheirText, nobodyHears, eventsAreRead, mapped, asText
   , rotationsTurn, rotationsKeepTheLength, oneAfterTheOther, lookingAt, waves, diagonalsAreNotFaster, drawn
+  , addressesAreRead, addressesAsWritten, routesAreRead
   ) where
 
 import Prelude hiding (div)
@@ -13,6 +14,7 @@ import qualified Vef.Event as Event
 import Vef.Playground (Computer (..), Keyboard (..), Screen, circle, computer, draw, moveUp, red, toXY, wave, zigzag)
 import Vef.Tree hiding (Property (..))
 import qualified Vef.Tree as Tree
+import Vef.Url
 import Vef.Vector
 
 -- Changes ----------------------------------------------------------------------
@@ -171,3 +173,39 @@ diagonalsAreNotFaster up down left right = property (x * x + y * y < 1.0000001)
 drawn :: Property
 drawn = toString (draw computer.screen [circle red 10 |> moveUp 5] :: Html ()) ===
   "<svg style=\"height: 100%; left: 0; position: fixed; top: 0; width: 100%\" viewBox=\"-300 -300 600 600\"><ellipse fill=\"#cc0000\" rx=\"10\" ry=\"10\" transform=\"translate(0,-5)\"></ellipse></svg>"
+
+-- Addresses --------------------------------------------------------------------
+
+addressesAreRead :: [String] -> [(String, String)] -> String -> Property
+addressesAreRead parts asked placed = fromAddress (address url) === url
+  where url = Url {path = filter (/= "") parts, query = [q | q <- asked, q /= ("", "")], fragment = placed}
+
+addressesAsWritten :: Property
+addressesAsWritten =
+  map address [at [], at ["tasks", "a b/c"], at ["search"] |> withParam "q" "é&=" |> withParam "none" "", at ["tasks"] |> withFragment "last"]
+    === ["/", "/tasks/a%20b%2Fc", "/search?q=%C3%A9%26%3D", "/tasks#last"]
+    .&&. map fromAddress ["", "/tasks/", "/search?q=a+b%2B&&x", "/50%#"]
+      === [at [], at ["tasks"], Url {path = ["search"], query = [("q", "a b+"), ("x", "")], fragment = ""}, at ["50%"]]
+
+-- A program's routes, as Vef.Url says to write them.
+data Route = Home | Task Int | Search String
+  deriving (Eq, Show)
+
+instance Arbitrary Route where
+  arbitrary = oneof [pure Home, Task <$> arbitrary, Search <$> arbitrary]
+
+to :: Route -> Url
+to = \case
+  Home -> at []
+  Task n -> at ["tasks", show n]
+  Search s -> at ["search"] |> withParam "q" s
+
+from :: Url -> Maybe Route
+from url = case url.path of
+  [] -> Just Home
+  ["tasks", n] -> Task <$> read n
+  ["search"] -> Just (Search (param "q" url))
+  _ -> Nothing
+
+routesAreRead :: Route -> Property
+routesAreRead r = from (fromAddress (address (to r))) === Just r

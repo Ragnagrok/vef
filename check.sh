@@ -17,7 +17,7 @@ else
   hago=hago
 fi
 export HAGO=$hago
-"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo bench/*.hgo
+"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo bench/*.hgo apps/*/*.hgo
 test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 go vet ./...
 go test ./dom
@@ -25,7 +25,8 @@ GOOS=js GOARCH=wasm go vet ./dom ./gl
 # and as for TinyGo, where Hago's Int is int64 (see dom/int64.go)
 go test -tags hago_int64 ./dom
 GOOS=js GOARCH=wasm go vet -tags hago_int64 ./dom ./gl
-"$hago" test
+"$hago" test VefTest.hgo
+"$hago" test -i . apps/tasks
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 go build -o "$tmp/vef" ./cmd/vef
@@ -43,25 +44,31 @@ cp examples/buttons/Main.hgo "$tmp/own/"
   go mod edit -require github.com/Ragnagrok/vef@v0.0.0 -replace "github.com/Ragnagrok/vef=$OLDPWD" && "$tmp/vef" web . -o "$tmp/pages/own")
 echo "ok   a program with Vef as a package"
 # a page and its server, which share the calls of apps/tasks/Api.hgo
-"$tmp/vef" web apps/tasks -o "$tmp/pages/tasks"
+"$tmp/vef" web apps/tasks -o "$tmp/pages/tasks" -base /
 "$hago" build apps/tasks/Server.hgo -o "$tmp/server"
 echo "ok   apps/tasks and its server"
 # the same pages with TinyGo, if it is here
 tinygo=${TINYGO:-tinygo}
 if command -v "$tinygo" >/dev/null; then
-  printf '%s\n' examples/*/ bench/ apps/tasks/ |
+  printf '%s\n' examples/*/ bench/ |
     xargs -P 4 -I{} sh -c '"$1/vef" web "$2" -o "$1/tiny/$(basename "$2")" -tinygo' sh "$tmp" {}
+  "$tmp/vef" web apps/tasks -o "$tmp/tiny/tasks" -base / -tinygo
   echo "ok   every page with TinyGo"
 fi
 if [ -d node_modules/playwright ]; then
   node tools/browser.mjs "$tmp/pages"
-  "$tmp/server" "$tmp/pages/tasks" 0 >"$tmp/server.log" &
-  server=$!
-  trap 'kill $server 2>/dev/null; rm -rf "$tmp"' EXIT
-  for _ in $(seq 100); do grep -q serving "$tmp/server.log" && break; sleep 0.1; done
-  node tools/app.mjs "$(sed -n 's/^serving on //p' "$tmp/server.log")"
+  app() {
+    "$tmp/server" "$1" 0 >"$tmp/server.log" &
+    server=$!
+    trap 'kill $server 2>/dev/null; rm -rf "$tmp"' EXIT
+    for _ in $(seq 100); do grep -q serving "$tmp/server.log" && break; sleep 0.1; done
+    node tools/app.mjs "$(sed -n 's/^serving on //p' "$tmp/server.log")"
+    kill "$server"
+  }
+  app "$tmp/pages/tasks"
   if [ -d "$tmp/tiny" ]; then
     echo "and the pages of TinyGo:"
     node tools/browser.mjs "$tmp/tiny"
+    app "$tmp/tiny/tasks"
   fi
 fi

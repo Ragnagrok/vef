@@ -81,6 +81,46 @@ tbody [] [remember (show row.id) (row, row.id == chosen) (viewRow chosen row) | 
 
 The last argument is `Lazy`, so it is only computed when it is needed.
 
+## Several pages
+
+A program of several pages has a type for where it can be, and two functions between it and the
+address (`Vef.Url`), which comes with its path in parts:
+
+```haskell
+data Route = Home | Task Int | Search String
+
+to :: Route -> Url
+to = \case
+  Home     -> at []
+  Task n   -> at ["tasks", show n]
+  Search s -> at ["search"] |> withParam "q" s
+
+from :: Url -> Maybe Route
+from url = case url.path of
+  []           -> Just Home
+  ["tasks", n] -> Task <$> read n
+  ["search"]   -> Just (Search (param "q" url))
+  _            -> Nothing
+```
+
+A new page without an address does not compile. That each address is read as the page it was
+written for is a property, which needs no browser: `\r -> from (to r) === Just r`.
+
+`pages` starts the program at the address the browser has, and tells it of the others:
+
+```haskell
+main = pages Pages {start, update, subscriptions, title, view, moved = Moved . from}
+
+Moved route -> (model {route}, [])
+
+link (to (Task 3)) [] [text "The third"]
+```
+
+A `link` goes there without loading the page again, and is a link as any other: it opens in another
+tab, and the browser's buttons go back, to where the page was. `goTo` is the same from `update`.
+The server has to give the page at any of its addresses, as `vef serve` does: see `orPage` in
+Hago's [HTTP servers](https://hago.ragnagrok.com/en/guide/http-servers#files), and `vef web . -base /`.
+
 ## Its server
 
 A page and its server, both in Hago, can share a module that says which calls the server answers,
@@ -104,15 +144,17 @@ Add -> (model, [perform (Added <$> ask api.add model.typed)])
 ```
 
 A call the server does not have does not compile, nor does a server that forgets to answer one.
-What travels is JSON, read at the type the record says, on both sides.
+What travels is JSON, read at the type the record says, on both sides. Before a new version goes
+out, `hago diff --calls v1.2.0` says which calls would fail in a page that someone left open
+([Pages left open](https://hago.ragnagrok.com/en/guide/http-servers#pages-left-open)).
 [`apps/tasks`](https://github.com/Ragnagrok/vef/tree/main/apps/tasks) is a list of tasks kept by
-its server, the page, the server, and the module they share.
+its server: the page, which has several addresses, the server, and the module they share.
 
 ## What there is
 
 | Module | |
 | --- | --- |
-| `Vef` | `page`, `pageWith`, commands and subscriptions |
+| `Vef` | `page`, `pageWith`, `pages`, commands and subscriptions |
 | `Vef.Html`, `Vef.Svg` | the elements, their attributes and their events |
 | `Vef.Event`, `Vef.File` | what an event says, and the files a user gives |
 | `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)`, and `ask` for a call of its own |
