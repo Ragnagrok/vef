@@ -64,6 +64,10 @@ steps.back = await soon(page, async () => (await page.innerText('#said')) === 'w
 await page.locator('#field').press('Enter');
 steps.after = await soon(page, async () => (await page.locator('#sent li').count()) === 2);
 
+await page.fill('#field', 'look');
+await page.locator('#field').press('Enter');
+steps.focus = await soon(page, () => page.evaluate(() => document.activeElement.id === 'long'));
+
 const good = Object.values(steps).every(Boolean) && problems.length === 0;
 if (!good) console.log(steps, problems, lost);
 console.log((good ? 'ok   ' : 'FAIL ') + 'tools/odd, a page that runs in its server, with a slow network and without one');

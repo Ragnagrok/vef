@@ -174,6 +174,26 @@ the network, and an open page takes some 100 KB of the server's memory.
 
 This part is an experiment, and may change.
 
+## Trying a page, without a browser
+
+`Vef.Test` opens a page in a test and uses it as a person does, by the roles and the names of what is
+in it. Commands run, and a function answers what the page asks a server:
+
+```haskell
+addsANote :: Property
+addsANote = ioProperty $ do
+  answering $ \method url _ -> pure (if method == "GET" then ok [milk] else ok bread)
+  s <- open notes "/"
+  write s (field "Title") "Bread"
+  click s (button "Add")
+  page <- shown s
+  pure (texts (role "listitem") page === ["Milk", "Bread"])
+```
+
+It takes milliseconds, so an agent can try the whole page after each change. What is not found is an
+error that says what the page has. [`AGENTS.md`](https://github.com/Ragnagrok/vef/blob/main/AGENTS.md)
+is what an agent needs to write a page: a whole program, its test, and where Hago is not Haskell.
+
 ## What there is
 
 | Module | |
@@ -182,6 +202,7 @@ This part is an experiment, and may change.
 | `Vef.Html`, `Vef.Svg` | the elements, their attributes and their events |
 | `Vef.Event`, `Vef.File` | what an event says, and the files a user gives |
 | `Vef.Server` | a page made by its server, or that runs there |
+| `Vef.Test` | a page driven in a test, without a browser |
 | `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)`, and `ask` for a call of its own |
 | `Vef.WebGL`, `Vef.Vector` | triangles, shaders and textures, and the matrices that move them |
 | `Vef.Playground` | pictures, animations and games with nothing to know of web pages |

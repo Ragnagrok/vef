@@ -25,8 +25,8 @@
 --
 -- go run github.com/Ragnagrok/vef/cmd/vef serve DIR shows the program in DIR.
 module Vef
-  ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..), pagesAt, resuming
-  , Cmd, perform, perform_, goTo, goToInstead, goBack
+  ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..), pagesAt, programOf, resuming
+  , Cmd, perform, perform_, goTo, goToInstead, goBack, focus
   , Sub, every, onAnimationFrame, onAnimationFrameDelta, onResize, onVisibilityChange
   , onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp, preventing
   , windowSize
@@ -70,7 +70,10 @@ data PageWith model msg = PageWith
   }
 
 pageWith :: PageWith model msg -> IO ()
-pageWith p = inBrowser Program {start = p.start, update = p.update, subscriptions = p.subscriptions, title = Nothing, view = p.view}
+pageWith p = inBrowser (programOf p)
+
+programOf :: PageWith model msg -> Program model msg
+programOf p = Program {start = p.start, update = p.update, subscriptions = p.subscriptions, title = Nothing, view = p.view}
 
 -- A program of several pages, each with an address (Vef.Url): it is started at
 -- the one the browser has, and told when it is at another, by a link of
@@ -96,7 +99,7 @@ data Pages model msg = Pages
 pages :: Pages model msg -> IO ()
 pages p = goBrowser >>= \page -> goHere page >>= inBrowser . pagesAt p
 
--- It as it starts at an address.
+-- It as it starts at an address, for Vef.Server and Vef.Test.
 pagesAt :: Pages model msg -> String -> Program model msg
 pagesAt p url = Program
   { start = p.start (fromAddress url)
@@ -135,6 +138,12 @@ goToInstead url = Cmd (\page -> Nothing <$ goMove page (address url) True)
 
 goBack :: Cmd msg
 goBack = Cmd (\page -> Nothing <$ goHistoryBack page)
+
+-- Gives the focus to the element with this id, once the page is as the new
+-- model says: to the first field that is wrong, or to what opened a dialog that
+-- was closed.
+focus :: String -> Cmd msg
+focus id = Cmd (\page -> Nothing <$ goFocus page id)
 
 -- Subscriptions ----------------------------------------------------------------
 

@@ -5,6 +5,8 @@ package dom
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"sync/atomic"
 )
 
 // Value is, where there is no browser, what a JSON text says: a test makes
@@ -69,7 +71,22 @@ func Choose(string, bool) Files      { needsBrowser(); return nil }
 func Prevent(Value)                  {}
 func Width() float64                 { needsBrowser(); return 0 }
 func Height() float64                { needsBrowser(); return 0 }
-func Fetch(context.Context, string, string, string, string) (Response, error) {
-	needsBrowser()
-	return Response{}, nil
+
+// answering is who answers Fetch here, for a test (Vef.Test).
+var answering atomic.Pointer[func(method, url, body string) Response]
+
+func Answering(f func(method, url, body string) Response) { answering.Store(&f) }
+
+func Answered(status Int, body string) Response { return Response{status, body} }
+
+func Fetch(_ context.Context, method, url, _, body string) (Response, error) {
+	f := answering.Load()
+	if f == nil {
+		panic("there is no browser here to ask " + url + ": a test says who answers (Vef.Test's answering)")
+	}
+	r := (*f)(method, url, body)
+	if r.Status == 0 {
+		return r, errors.New(r.Body)
+	}
+	return r, nil
 }

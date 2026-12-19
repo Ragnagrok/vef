@@ -1,7 +1,7 @@
 -- A program running on a page: what Vef's page, pageWith and pages become, and
 -- what Vef.Server shows from a server. This is for who writes something as
 -- those; a program of one's own only needs Vef.
-module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goHistoryBack, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent) where
+module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goHistoryBack, goFocus, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent) where
 
 import Control.Concurrent
 import Control.Exception (try)
@@ -294,6 +294,7 @@ foreign import go ".Here()" goHere :: Page -> IO String
 foreign import go ".Moves" goMoves :: Page -> (Event -> IO ()) -> IO Off
 foreign import go ".Move" goMove :: Page -> String -> Bool -> IO ()
 foreign import go ".Back()" goHistoryBack :: Page -> IO ()
+foreign import go ".Focus" goFocus :: Page -> String -> IO ()
 foreign import go ".Arrive()" goArrive :: Page -> IO ()
 foreign import go ".SetTitle" goSetTitle :: Page -> String -> IO ()
 foreign import go ".Failed" goFailed :: Page -> String -> IO ()

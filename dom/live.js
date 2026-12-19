@@ -103,6 +103,7 @@ const take = (m) => {
   if (m.ops) edit(Int32Array.from(m.ops).buffer, m.ops.length, m.text ?? "", true, m.heard ?? 0);
   if (m.title !== undefined) document.title = m.title;
   if (m.arrive) arrive();
+  if (m.focus) document.getElementById(m.focus)?.focus();
   if (m.failed) root.append("The program of this page failed. ");
 };
 const open = () => {

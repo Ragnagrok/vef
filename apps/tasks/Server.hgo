@@ -4,7 +4,7 @@
 --
 --   go run ./cmd/vef web apps/tasks -base /
 --   hago run -i . apps/tasks/Server.hgo rendered 8080
-import Api
+import Answers
 import Control.Concurrent
 import Network.HTTP.Call
 import Network.HTTP.Server
@@ -21,7 +21,7 @@ main = getArgs >>= \case
 serving :: String -> String -> FilePath -> IO ()
 serving how port built = do
   box <- newMVar []
-  let calls = callRoutes (\_ -> pure (Just ())) (answers' box)
+  let calls = callRoutes (\_ -> pure (Just ())) (server box)
       page r = program (serverFor calls r)
   shown <- case how of
     "browser" -> pure [files "/" (orPage "index.html" (directory built))]
@@ -34,17 +34,3 @@ serving how port built = do
     Right l -> do
       putStrLn ("serving on http://" ++ address l)
       serveOn defaultSettings l (shown ++ calls)
-
--- Every call has its answer, or this does not compile.
-answers' :: MVar [Task] -> Api (Answer ())
-answers' box =
-  Api
-    { tasks = Anyone (\() -> readMVar box)
-    , add = Anyone (\title -> if title == "" then pure (Left "a task needs a title") else Right <$> changed (\ts -> ts ++ [Task (next ts) title False]))
-    , toggle = Anyone (\n -> changed (map (\t -> if t.id == n then t {done = not t.done} else t)))
-    , clear = Anyone (\() -> changed (filter (\t -> not t.done)))
-    }
-  where
-    changed f = modifyMVar box (\ts -> let ts' = f ts in pure (ts', ts'))
-    next ts = 1 + maximum' (map (.id) ts)
-    maximum' = foldr max 0

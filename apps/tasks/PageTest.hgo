@@ -1,0 +1,58 @@
+-- The page used as a person does, with the server's own answers, and neither a
+-- browser nor a network.
+module PageTest (addsTasks, saysWhatIsWrong, goesThroughItsAddresses, startsAnywhere) where
+
+import Answers
+import Control.Concurrent
+import Network.HTTP.Call (callRoutes)
+import Network.HTTP.Server (request)
+import Page
+import Test.QuickCheck
+import Vef.Server (serverFor)
+import Vef.Test
+
+opened :: String -> [String] -> IO Screen
+opened address titles = do
+  box <- newMVar []
+  s <- open (program (serverFor (callRoutes (\_ -> pure (Just ())) (server box)) (request "GET" "/"))) address
+  mapM_ (add s) titles
+  pure s
+
+add :: Screen -> String -> IO ()
+add s title = write s (field "What is next?") title >> click s (button "Add")
+
+addsTasks :: Property
+addsTasks = ioProperty $ do
+  s <- opened "/" ["Learn Hago", "Write a page"]
+  click s (checkbox "Done: Learn Hago")
+  page <- shown s
+  close s
+  pure $ texts (role "listitem") page === ["Learn Hago", "Write a page"]
+    .&&. isChecked (checkbox "Done: Learn Hago") page
+    .&&. valueOf (field "What is next?") page === ""
+
+saysWhatIsWrong :: Property
+saysWhatIsWrong = ioProperty $ do
+  s <- opened "/" [""]
+  page <- shown s
+  focused <- focusOf s
+  pure (textOf status page === "a task needs a title" .&&. focused === "title" .&&. texts (role "listitem") page === [])
+
+goesThroughItsAddresses :: Property
+goesThroughItsAddresses = ioProperty $ do
+  s <- opened "/" ["Learn Hago", "Write a page"]
+  click s (checkbox "Done: Learn Hago")
+  click s (linkTo "Open")
+  open' <- (,,) <$> addressOf s <*> titleOf s <*> (texts (role "listitem") <$> shown s)
+  click s (linkTo "Write a page")
+  one <- (,,) <$> addressOf s <*> titleOf s <*> (texts (role "heading") <$> shown s)
+  back s "/open"
+  again <- texts (role "listitem") <$> shown s
+  pure $ open' === ("/open", "Open tasks", ["Write a page"]) .&&. one === ("/tasks/2", "Write a page", ["Write a page"]) .&&. again === ["Write a page"]
+
+startsAnywhere :: Property
+startsAnywhere = ioProperty $ do
+  s <- opened "/nowhere" []
+  page <- shown s
+  pure (asText page `contains` "There is nothing at this address.")
+  where contains t w = counterexample t (w `elem` lines t)

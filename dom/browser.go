@@ -222,6 +222,18 @@ func (p *Page) Every(ms float64, f func(Value)) Off {
 	}}
 }
 
+// Focus gives the focus to the element with this id, once the page has what the
+// message that asked for it changed.
+func (p *Page) Focus(id string) {
+	p.NextFrame(func() {
+		p.NextFrame(func() {
+			if e := document.Call("getElementById", id); !e.IsNull() {
+				e.Call("focus")
+			}
+		})
+	})
+}
+
 // Frames gives f the time before each paint, and Deltas the milliseconds since
 // the last one.
 func (p *Page) Frames(f func(Value)) Off {

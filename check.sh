@@ -27,6 +27,7 @@ go test -tags hago_int64 ./dom
 GOOS=js GOARCH=wasm go vet -tags hago_int64 ./dom ./gl
 "$hago" test VefTest.hgo
 "$hago" test -i . apps/tasks
+tools/agents.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 go build -o "$tmp/vef" ./cmd/vef

@@ -47,7 +47,7 @@ update server msg model = case msg of
   Clear -> (model, [perform (Got <$> askTo server api.clear ())])
   Got (Right ts) -> (model {tasks = Just ts, problem = ""}, [])
   Added (Right (Right ts)) -> (model {tasks = Just ts, typed = "", problem = ""}, [])
-  Added (Right (Left why)) -> (model {problem = why}, [])
+  Added (Right (Left why)) -> (model {problem = why}, [focus "title"])
   Got (Left e) -> (model {problem = failed e}, [])
   Added (Left e) -> (model {problem = failed e}, [])
 
@@ -86,7 +86,7 @@ viewTasks which model ts =
   main_ []
     [ h1 [] [text (if which == Every then "Tasks" else name which ++ " tasks")]
     , form [onSubmit Add]
-        [ input [placeholder "What is next?", aria "label" "What is next?", value model.typed, onInput Typed] []
+        [ input [id_ "title", placeholder "What is next?", aria "label" "What is next?", value model.typed, onInput Typed] []
         , button [type_ "submit"] [text "Add"]
         ]
     , ul [] [li [keyed (show t.id)] [tick t, text " ", link (to (One t.id)) [] [text t.title]] | t <- ts, seen t]

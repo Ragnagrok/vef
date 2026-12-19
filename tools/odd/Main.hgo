@@ -23,7 +23,7 @@ odd = Pages
   { start = \url -> (Model {typed = param "typed" url, sent = [], ticks = 0, pressed = "", mended = param "mended" url /= ""}, [])
   , update = \msg m -> case msg of
       Typed s -> (m {typed = s}, [])
-      Send -> (m {sent = m.sent ++ [m.typed], typed = ""}, [goToInstead (at ["sent"] |> withParam "n" (show (length m.sent + 1)))])
+      Send -> (m {sent = m.sent ++ [m.typed], typed = ""}, [focus "long" | m.typed == "look"] ++ [goToInstead (at ["sent"] |> withParam "n" (show (length m.sent + 1)))])
       Tick -> (m {ticks = m.ticks + 1}, [])
       Pressed k -> (m {pressed = k}, [])
       Chosen s -> (m {pressed = s}, [])

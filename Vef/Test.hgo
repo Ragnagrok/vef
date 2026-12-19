@@ -1,0 +1,357 @@
+-- A page driven without a browser, for tests: opened, read as who uses it does,
+-- by the roles and the names of its elements, and written in and pressed.
+--
+--   adding :: Property
+--   adding = ioProperty $ do
+--     answering (\method url body -> ...)
+--     s <- open program "/"
+--     write s (field "What is next?") "Learn Hago"
+--     click s (button "Add")
+--     shown s >>= \page -> pure (page `has` listitem "Learn Hago")
+--
+-- Commands run, and each action waits for those it began, so what is read
+-- after it is what they left. What Vef.Http asks for is answered by the function
+-- that answering is given, and not by a network.
+--
+-- What is not there is a failure that says what there was: click s (button
+-- "Ad") says which buttons the page has.
+module Vef.Test
+  ( Screen, open, openWith, close
+    -- what is in it
+  , Find, role, named, button, linkTo, field, checkbox, combobox, heading, listitem, alert, status, byId
+  , shown, has, find', findAll, texts, textOf, valueOf, isChecked, attributeOf, asText
+  , titleOf, addressOf, focusOf
+    -- what is done
+  , click, write, choose, press, submit, back
+    -- who answers
+  , answering, Answer, ok, answer, unreachable
+  ) where
+
+import Prelude hiding (div, span)
+import Data.Json (Json, ToJson, encode, object, (.=))
+import Control.Monad (when)
+import Data.List (intercalate, nub)
+import qualified Data.String as S
+import Vef (PageWith (..), Pages, pagesAt, programOf)
+import Vef.Program
+import Vef.Tree
+
+-- A page that is open: its Go side, and what it is now.
+data Screen = Screen {page :: Page, look :: IO (Html ()), ending :: IO ()}
+
+-- Opens a program of pages at an address, and waits for the commands it starts
+-- with.
+open :: Pages model msg -> String -> IO Screen
+open p address = begin address (pagesAt p address)
+
+-- Opens one of a single page.
+openWith :: PageWith model msg -> IO Screen
+openWith p = begin "/" (programOf p)
+
+begin :: String -> Program model msg -> IO Screen
+begin address p = do
+  page <- goLive False address
+  s <- run page True p
+  let screen = Screen {page, look = goLock page *> (fmap (const ()) . snd <$> s.now) <* goUnlock page, ending = goLock page *> s.end <* goUnlock page}
+  settle screen
+  pure screen
+
+-- Ends its subscriptions.
+close :: Screen -> IO ()
+close s = s.ending
+
+-- Until no command is working, for two seconds at most: one that waits longer, as
+-- a timer, is not waited for.
+settle :: Screen -> IO ()
+settle s = () <$ goQuiet s.page 2000
+
+-- Finding -----------------------------------------------------------------------
+
+-- How an element is looked for: by its role, as ARIA says it (a button is one
+-- already), and by its name, which is what it is called to who cannot see it: its
+-- aria-label, its label, or its text.
+data Find = Find String (Found -> Bool)
+
+-- An element that is there: where, with what is around it, outermost first.
+data Found = Found {path :: [Int], around :: [Html ()], element :: Html (), whole :: Html ()}
+
+role :: String -> Find
+role r = Find r (\f -> roleOf f.element == r)
+
+-- The same with a name: named "Add" (role "button") is button "Add".
+named :: String -> Find -> Find
+named n (Find what ok) = Find (what ++ " " ++ show n) (\f -> ok f && nameOf f == n)
+
+button, linkTo, field, checkbox, combobox, heading, listitem :: String -> Find
+button n = named n (role "button")
+linkTo n = named n (role "link")
+field n = named n (Find "field" (\f -> elem (roleOf f.element) ["textbox", "searchbox", "spinbutton", "date"]))
+checkbox n = named n (role "checkbox")
+combobox n = named n (role "combobox")
+heading n = named n (role "heading")
+listitem n = named n (role "listitem")
+
+alert, status :: Find
+alert = role "alert"
+status = role "status"
+
+byId :: String -> Find
+byId i = Find ("#" ++ i) (\f -> attr "id" f.element == Just i)
+
+-- The page now.
+shown :: Screen -> IO (Html ())
+shown s = settle s >> s.look
+
+has :: Html () -> Find -> Bool
+has html f = not (null (findAll f html))
+
+findAll :: Find -> Html () -> [Found]
+findAll (Find _ ok) html = filter (\f -> ok f && not (hiddenIn f)) (elements html)
+
+-- The one there is, or a failure that says what there is instead.
+find' :: Find -> Html () -> Found
+find' f html = case findAll f html of
+  [one] -> one
+  [] -> error ("there is no " ++ said f ++ " in the page, which has " ++ intercalate ", " (nub [roleOf x.element ++ " " ++ show (nameOf x) | x <- elements html, not (hiddenIn x), elem (roleOf x.element) told]) ++ "\n" ++ asText html)
+  more -> error ("there are " ++ show (length more) ++ " of " ++ said f ++ " in the page")
+  where
+    said (Find what _) = what
+    told = ["button", "link", "textbox", "searchbox", "spinbutton", "date", "checkbox", "combobox", "heading", "alert", "status", "dialog"]
+
+elements :: Html () -> [Found]
+elements html = go [] [] html
+  where
+    go path around h = case h of
+      Text _ -> []
+      Remember _ _ made -> go path around made
+      Node _ _ _ children -> Found {path, around, element = h, whole = html} : concat [go (path ++ [i]) (around ++ [h]) c | (i, c) <- zip [0 ..] children]
+
+hiddenIn :: Found -> Bool
+hiddenIn f = any gone (f.element : f.around)
+  where gone h = attr "hidden" h /= Nothing || attr "aria-hidden" h == Just "true" || elem ("display", "none") (stylesOf h)
+
+-- What is in the elements found, as text.
+texts :: Find -> Html () -> [String]
+texts f html = map (said . (.element)) (findAll f html)
+
+textOf :: Find -> Html () -> String
+textOf f html = said (find' f html).element
+
+-- What a field has, or the option that a select has.
+valueOf :: Find -> Html () -> String
+valueOf f html = fromMaybe "" (property (find' f html).element)
+  where property h = case [v | Property (Value v) <- attributesOf h] of
+          v : _ -> Just v
+          [] -> attr "value" h
+
+isChecked :: Find -> Html () -> Bool
+isChecked f html = or [on | Property (Checked on) <- attributesOf (find' f html).element]
+
+attributeOf :: String -> Find -> Html () -> Maybe String
+attributeOf k f html = attr k (find' f html).element
+
+-- The text of the whole page, a line for each block.
+asText :: Html () -> String
+asText html = S.strip (S.intercalate "\n" (filter (/= "") (map S.strip (S.splitOn "\n" (go html)))))
+  where
+    go = \case
+      Text s -> s
+      Remember _ _ made -> go made
+      Node _ tag _ cs | elem tag ["a", "b", "strong", "em", "span", "button", "label", "small", "code", "input", "option", "time"] -> mconcat (map go cs) ++ " "
+                      | otherwise -> "\n" ++ mconcat (map go cs) ++ "\n"
+
+titleOf, addressOf, focusOf :: Screen -> IO String
+titleOf s = settle s >> goTitled s.page
+addressOf s = settle s >> goHere s.page
+focusOf s = settle s >> goFocused s.page
+
+-- Doing -------------------------------------------------------------------------
+
+-- As a browser does it: a link changes the address, the button of a form sends
+-- it, a checkbox changes, and what is disabled cannot be pressed.
+click :: Screen -> Find -> IO ()
+click s what = do
+  html <- shown s
+  let f = find' what html
+      h = f.element
+  when (attr "disabled" h /= Nothing) (error ("it is disabled: " ++ toString h))
+  case (tagOf h, attr "type" h) of
+    ("input", Just "checkbox") -> do
+       let now = or [on | Property (Checked on) <- attributesOf h]
+           target = object ["checked" .= not now]
+       tell s f "click" target
+       tell s f "input" target
+       tell s f "change" target
+    ("input", Just "radio") -> tell s f "click" (object ["checked" .= True]) >> tell s f "change" (object ["checked" .= True])
+    ("a", _) | attr "data-vef" h /= Nothing, Just to <- attr "href" h -> tell s f "click" none >> goMove s.page (rooted to) False
+    ("button", kind) | kind /= Just "button", Just form <- formOf f -> tell s f "click" none >> tell s form "submit" none
+    _ -> tell s f "click" none
+  settle s
+  where
+    rooted to = case S.stripPrefix "./" to of
+      Just rest -> "/" ++ rest
+      Nothing -> "/" ++ to
+
+-- Leaves a field with this text.
+write :: Screen -> Find -> String -> IO ()
+write s what text = do
+  html <- shown s
+  let f = find' what html
+      target = object ["value" .= text]
+  when (attr "disabled" f.element /= Nothing) (error ("it is disabled: " ++ toString f.element))
+  tell s f "input" target
+  tell s f "change" target
+  settle s
+
+-- Chooses the option of a select that has this text.
+choose :: Screen -> Find -> String -> IO ()
+choose s what option = do
+  html <- shown s
+  let f = find' what html
+      options = [(said o.element, fromMaybe (said o.element) (attr "value" o.element)) | o <- elements f.element, tagOf o.element == "option"]
+  case lookup option options of
+    Just v -> tell s f "input" (object ["value" .= v]) >> tell s f "change" (object ["value" .= v]) >> settle s
+    Nothing -> error ("there is no option " ++ show option ++ ", but " ++ intercalate ", " (map (show . fst) options))
+
+-- A key, as the browser names it, on an element: "Enter", "Escape". Enter in a
+-- field of a form sends it.
+press :: Screen -> Find -> String -> IO ()
+press s what key = do
+  html <- shown s
+  let f = find' what html
+  hear s (object ["l" .= "keydown", "p" .= f.path, "b" .= True, "e" .= object ["key" .= key, "target" .= object []]])
+  goKey s.page key
+  case formOf f of
+    Just form | key == "Enter" && tagOf f.element == "input" -> tell s form "submit" none
+    _ -> pure ()
+  settle s
+
+-- Sends the form an element is in.
+submit :: Screen -> Find -> IO ()
+submit s what = do
+  html <- shown s
+  case formOf (find' what html) of
+    Just form -> tell s form "submit" none >> settle s
+    Nothing -> error "it is in no form"
+
+-- The address before this one is said by who tests it: back s "/open".
+back :: Screen -> String -> IO ()
+back s to = hear s (object ["m" .= to]) >> settle s
+
+none :: Json
+none = object []
+
+tell :: Screen -> Found -> String -> Json -> IO ()
+tell s f event target = hear s (object ["l" .= event, "p" .= f.path, "b" .= notElem event ["focus", "blur", "mouseenter", "mouseleave"], "e" .= object ["target" .= target]])
+
+hear :: Screen -> Json -> IO ()
+hear s e = goHappens s.page (encode e) >>= either error pure
+
+-- Who answers -------------------------------------------------------------------
+
+-- Answers what Vef.Http asks for, given the method, the address and the body:
+--
+--   answering $ \method url body -> case (method, url) of
+--     ("GET", "/api/items") -> pure (ok items)
+--     _ -> pure (answer 404 "")
+answering :: (String -> String -> String -> IO Answer) -> IO ()
+answering f = goAnswering f
+
+-- A value as JSON, with a 200; any status, with a body; or nothing, as with no
+-- network.
+ok :: ToJson a => a -> Answer
+ok x = goAnswered 200 (encode x)
+
+answer :: Int -> String -> Answer
+answer = goAnswered
+
+unreachable :: Answer
+unreachable = goAnswered 0 "there is no network"
+
+-- What an element is --------------------------------------------------------------
+
+tagOf :: Html () -> String
+tagOf = \case
+  Node _ tag _ _ -> tag
+  Remember _ _ made -> tagOf made
+  Text _ -> ""
+
+attributesOf :: Html () -> [Attribute ()]
+attributesOf = \case
+  Node _ _ as _ -> as
+  Remember _ _ made -> attributesOf made
+  Text _ -> []
+
+attr :: String -> Html () -> Maybe String
+attr k h = foldl (\found -> \case Attribute k' v | k' == k -> Just v; _ -> found) Nothing (attributesOf h)
+
+stylesOf :: Html () -> [(String, String)]
+stylesOf h = [(k, v) | Style k v <- attributesOf h]
+
+said :: Html () -> String
+said h = unwords (words (go h))
+  where
+    go = \case
+      Text s -> s
+      Remember _ _ made -> go made
+      Node _ "img" as _ -> fromMaybe "" (attr "alt" (Node HtmlSpace "img" as []))
+      Node _ _ _ cs -> mconcat (map go cs)
+
+formOf :: Found -> Maybe Found
+formOf f = case [(i, h) | (i, h) <- zip [0 ..] f.around, tagOf h == "form"] of
+  [] -> Nothing
+  forms -> let (i, h) = foldl (\_ x -> x) (0, f.element) forms in Just Found {path = take i f.path, around = take i f.around, element = h, whole = f.whole}
+
+roleOf :: Html () -> String
+roleOf h = fromMaybe native (attr "role" h)
+  where
+    native = case tagOf h of
+      "a" -> if attr "href" h == Nothing then "" else "link"
+      "input" -> case fromMaybe "text" (attr "type" h) of
+        "checkbox" -> "checkbox"
+        "radio" -> "radio"
+        "search" -> "searchbox"
+        "number" -> "spinbutton"
+        "range" -> "slider"
+        "date" -> "date"
+        t | elem t ["button", "submit", "reset"] -> "button"
+        "hidden" -> ""
+        _ -> "textbox"
+      tag -> fromMaybe "" (lookup tag roles)
+    roles =
+      [ ("button", "button"), ("select", "combobox"), ("textarea", "textbox"), ("option", "option"), ("nav", "navigation"), ("main", "main")
+      , ("ul", "list"), ("ol", "list"), ("li", "listitem"), ("table", "table"), ("tr", "row"), ("td", "cell"), ("th", "columnheader")
+      , ("dialog", "dialog"), ("form", "form"), ("img", "img"), ("output", "status"), ("progress", "progressbar"), ("summary", "button") ]
+      ++ [("h" ++ show n, "heading") | n <- [1 .. 6 :: Int]]
+
+nameOf :: Found -> String
+nameOf f = first (labelledBy ++ [attr "aria-label" h, forId, inside, alt, own, attr "title" h, attr "placeholder" h])
+  where
+    h = f.element
+    first xs = case [x | Just s <- xs, let x = S.strip s, x /= ""] of
+      x : _ -> x
+      [] -> ""
+    others = elements f.whole
+    labelledBy = [Just (unwords [said o.element | i <- words ids, o <- others, attr "id" o.element == Just i]) | Just ids <- [attr "aria-labelledby" h]]
+    isField = elem (tagOf h) ["input", "select", "textarea"]
+    forId = if isField then attr "id" h >>= \i -> headOf [said o.element | o <- others, tagOf o.element == "label", attr "for" o.element == Just i] else Nothing
+    inside = if isField then headOf [said (without a) | a <- reverse f.around, tagOf a == "label"] else Nothing
+    alt = attr "alt" h
+    own = if isField then Nothing else Just (said h)
+    headOf xs = case xs of
+      x : _ -> Just x
+      [] -> Nothing
+    -- a label's text without that of the select in it
+    without a = case a of
+      Node sp t as cs -> Node sp t as (filter (\c -> notElem (tagOf c) ["select", "textarea"]) cs)
+      _ -> a
+
+foreign import go type "github.com/Ragnagrok/vef/dom.Response" Answer
+foreign import go "github.com/Ragnagrok/vef/dom.Live" goLive :: Bool -> String -> IO Page
+foreign import go ".Quiet" goQuiet :: Page -> Int -> IO Bool
+foreign import go ".Happens" goHappens :: Page -> String -> IO (Either String ())
+foreign import go ".Key" goKey :: Page -> String -> IO ()
+foreign import go ".Titled()" goTitled :: Page -> IO String
+foreign import go ".Focused()" goFocused :: Page -> IO String
+foreign import go "github.com/Ragnagrok/vef/dom.Answering" goAnswering :: (String -> String -> String -> IO Answer) -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Answered" goAnswered :: Int -> String -> Answer

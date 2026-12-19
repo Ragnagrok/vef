@@ -72,7 +72,8 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 | `Vef.hgo`, `Vef/` | the modules |
 | `dom/`, `gl/` | the Go they call: the browser's page, and WebGL |
 | `bench/` | a table of thousands of rows, as js-framework-benchmark's |
-| `apps/tasks/` | a page and its server, which share the calls of `Api.hgo` |
+| `apps/tasks/` | a page and its server, which share the calls of `Api.hgo`, and its tests |
+| `AGENTS.md` | what an agent needs to write a page, with a program and its test |
 | `cmd/vef/` | what builds a page and shows it |
 | `VefTest.hgo` | the tests that need no browser (`hago test`) |
 | `tools/browser.mjs` | drives each example in a browser |

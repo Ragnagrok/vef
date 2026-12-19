@@ -1,0 +1,20 @@
+-- What the server of the tasks answers, apart from how it is served.
+module Answers (server) where
+
+import Api
+import Control.Concurrent
+import Network.HTTP.Call
+
+-- Every call has its answer, or this does not compile.
+server :: MVar [Task] -> Api (Answer ())
+server box =
+  Api
+    { tasks = Anyone (\() -> readMVar box)
+    , add = Anyone (\title -> if title == "" then pure (Left "a task needs a title") else Right <$> changed (\ts -> ts ++ [Task (next ts) title False]))
+    , toggle = Anyone (\n -> changed (map (\t -> if t.id == n then t {done = not t.done} else t)))
+    , clear = Anyone (\() -> changed (filter (\t -> not t.done)))
+    }
+  where
+    changed f = modifyMVar box (\ts -> let ts' = f ts in pure (ts', ts'))
+    next ts = 1 + maximum' (map (.id) ts)
+    maximum' = foldr max 0

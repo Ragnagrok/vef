@@ -29,7 +29,9 @@ try {
   steps.two = await soon(async () => (await items()) === 'Learn Hago,Write a page');
   // what the server refuses comes back as a value
   await add('');
-  steps.refused = await soon(async () => (await problem()) === 'a task needs a title');
+  await page.locator('nav a').first().focus();
+  await page.locator('button[type=submit]').click();
+  steps.refused = await soon(async () => (await problem()) === 'a task needs a title' && (await page.evaluate(() => document.activeElement.id)) === 'title');
   await page.locator('li input').first().click();
   steps.toggled = await soon(async () => await page.locator('li input').first().isChecked());
 

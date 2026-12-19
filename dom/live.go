@@ -41,6 +41,8 @@ type place struct {
 	quiet   chan struct{} // closed when no command is working
 	streams int
 	left    time.Time // when the last stream ended, or the page was made
+	title   string    // what it was last told
+	focused string
 }
 
 type subscription struct {
@@ -60,6 +62,7 @@ type message struct {
 	Off    []int    `json:"off,omitempty"`
 	Go     [][]any  `json:"go,omitempty"`
 	Arrive bool     `json:"arrive,omitempty"`
+	Focus  string   `json:"focus,omitempty"`
 	Failed bool     `json:"failed,omitempty"`
 	some   bool
 }
@@ -239,8 +242,55 @@ func (p *Page) Listen(event string, f func(Value, []Int, bool)) {
 // Again has f make the whole page, for a browser whose HTML was not the page.
 func (p *Page) Again(f func()) { p.again = f }
 
-func (p *Page) SetTitle(title string) { p.say(func(m *message) { m.Title = &title }) }
-func (p *Page) Arrive()               { p.say(func(m *message) { m.Arrive = true }) }
+func (p *Page) SetTitle(title string) {
+	p.say(func(m *message) { m.Title, p.title = &title, title })
+}
+func (p *Page) Arrive() { p.say(func(m *message) { m.Arrive = true }) }
+
+// Focus goes after what is being painted.
+func (p *Page) Focus(id string) {
+	p.NextFrame(func() {
+		p.say(func(m *message) { m.Focus, p.focused = id, id })
+	})
+}
+
+// Titled and Focused are what the page was last told, for Vef.Test.
+func (p *Page) Titled() string {
+	p.out.Lock()
+	defer p.out.Unlock()
+	return p.title
+}
+
+func (p *Page) Focused() string {
+	p.out.Lock()
+	defer p.out.Unlock()
+	return p.focused
+}
+
+// Happens is one thing more that happens in the page, as JSON, for Vef.Test;
+// and Key, a key that is pressed, wherever it is.
+func (p *Page) Happens(text string) error {
+	var e event
+	if err := json.Unmarshal([]byte(text), &e); err != nil {
+		return err
+	}
+	p.hear(p.heard+1, e)
+	return nil
+}
+
+func (p *Page) Key(key string) {
+	p.out.Lock()
+	var ids []int
+	for id, s := range p.on {
+		if s.event == "keydown" {
+			ids = append(ids, id)
+		}
+	}
+	p.out.Unlock()
+	for _, id := range ids {
+		p.hear(p.heard+1, event{On: id, Event: map[string]any{"key": key}})
+	}
+}
 
 // Failed has the reason said here, and not to who sees the page.
 func (p *Page) Failed(why string) {
