@@ -5,9 +5,10 @@
 
 # Vef
 
-Web pages in [Hago](https://github.com/Ragnagrok/hago), in the style of [Elm](https://elm-lang.org),
-compiled to WebAssembly; and Elm's twenty-seven examples written with it. They run, next to their
-code, at [hago.ragnagrok.com](https://hago.ragnagrok.com/en/vef).
+Vef is a library for making web pages and applications in [Hago](https://github.com/Ragnagrok/hago),
+without writing JavaScript, in the style of [Elm](https://elm-lang.org). They run in the browser,
+compiled to WebAssembly, or in their server. Elm's twenty-seven examples, written with it, run next
+to their code at [hago.ragnagrok.com](https://hago.ragnagrok.com/en/vef).
 
 ```haskell
 import Prelude hiding (div)
