@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo.svg">
+  <img src="docs/logo-light.svg" alt="" width="120">
+</picture>
+
 # Vef
 
 Web pages in [Hago](https://github.com/Ragnagrok/hago), in the style of [Elm](https://elm-lang.org),

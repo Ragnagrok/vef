@@ -8,6 +8,7 @@
 #   examples/examples.json   ->  content/vef/examples.json
 #   examples/NAME/Main.hgo   ->  content/vef/NAME.hgo, the code next to each one
 #   examples/NAME, built     ->  public/vef/NAME/
+#   docs/icon.svg            ->  public/vef.svg
 #
 # Then build and commit there. The examples are built with TinyGo, on the PATH or
 # in TINYGO, which makes each some 0.6 MB (130 KB compressed) in place of 3.5, and
@@ -38,4 +39,5 @@ cp -r "$tmp/pages" "$app/public/vef"
 for e in $there; do cp "examples/$e/Main.hgo" "$app/content/vef/$e.hgo"; done
 cp examples/examples.json "$app/content/vef/"
 cp docs/site.md "$app/content/vef.md"
+cp docs/icon.svg "$app/public/vef.svg"
 echo "copied vef.md and $(echo "$there" | wc -l) examples ($(du -sh "$app/public/vef" | cut -f1)) to $app"
