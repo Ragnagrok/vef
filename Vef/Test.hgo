@@ -139,10 +139,7 @@ textOf f html = said (find' f html).element
 
 -- What a field has, or the option that a select has.
 valueOf :: Find -> Html () -> String
-valueOf f html = fromMaybe "" (property (find' f html).element)
-  where property h = case [v | Property (Value v) <- attributesOf h] of
-          v : _ -> Just v
-          [] -> attr "value" h
+valueOf f html = fromMaybe "" (valued (find' f html).element)
 
 isChecked :: Find -> Html () -> Bool
 isChecked f html = or [on | Property (Checked on) <- attributesOf (find' f html).element]
@@ -208,10 +205,16 @@ pick :: Screen -> Find -> String -> IO ()
 pick s what option = do
   html <- shown s
   let f = find' what html
-      options = [(said o.element, fromMaybe (said o.element) (attr "value" o.element)) | o <- elements f.element, tagOf o.element == "option"]
+      options = [(said o.element, fromMaybe (said o.element) (valued o.element)) | o <- elements f.element, tagOf o.element == "option"]
   case lookup option options of
     Just v -> tell s f "input" (object ["value" .= v]) >> tell s f "change" (object ["value" .= v]) >> settle s
     Nothing -> error ("there is no option " ++ show option ++ ", but " ++ intercalate ", " (map (show . fst) options))
+
+-- What a field or an option is, said with value or with attribute "value".
+valued :: Html () -> Maybe String
+valued h = case [v | Property (Value v) <- attributesOf h] of
+  v : _ -> Just v
+  [] -> attr "value" h
 
 -- A key, as the browser names it, on an element: "Enter", "Escape". Enter in a
 -- field of a form sends it.
@@ -295,7 +298,9 @@ said h = unwords (words (go h))
       Text s -> s
       Remember _ _ made -> go made
       Node _ "img" as _ -> fromMaybe "" (attr "alt" (Node HtmlSpace "img" as []))
-      Node _ _ _ cs -> mconcat (map go cs)
+      -- the cells of a row are apart, though nothing is written between them
+      Node _ tag _ cs | elem tag ["td", "th", "li", "option", "p", "div"] -> " " ++ mconcat (map go cs) ++ " "
+                      | otherwise -> mconcat (map go cs)
 
 formOf :: Found -> Maybe Found
 formOf f = case [(i, h) | (i, h) <- zip [0 ..] f.around, tagOf h == "form"] of

@@ -1,16 +1,14 @@
 # Vef, for who writes a page with it
 
-Vef makes web pages in Hago, in Elm's style. Hago looks like Haskell and is strict, as Go is. This
-page is what an agent needs to write one that compiles at the first try; the rest is in the
-modules, which say how each function is used: `Vef.hgo` (programs, commands, subscriptions),
-`Vef/Html.hgo` (elements, attributes, events), `Vef/Url.hgo` (addresses), `Vef/Http.hgo` (asking a
-server), `Vef/Event.hgo`, `Vef/Test.hgo` (a page driven in a test). Read the one you need before you
-guess a name.
+Vef makes web pages in Hago, in Elm's style. Hago looks like Haskell and is strict, as Go is. What an agent
+needs to write or change a page is here, with every name of the modules it uses: the sources are for what
+this does not say. Hago's own page, for what is not of the web, is
+[its AGENTS.md](https://github.com/Ragnagrok/hago/blob/main/AGENTS.md).
 
 ## The commands
 
 ```sh
-hago check Main.hgo      # types, in a tenth of a second: run it after each change
+hago check Main.hgo      # types, in a tenth of a second, and every error at once
 hago test                # the properties of the files named SomethingTest.hgo
 hago fmt Main.hgo        # lays the code out
 go run github.com/Ragnagrok/vef/cmd/vef web . -base / -o out   # builds the page into out/
@@ -192,6 +190,64 @@ viewOne n = div [] [h1 [] [text n.title], p [] [text (if n.pinned then "Pinned" 
   What to take of an event is in `Vef.Event`: `Vef.Event.key`.
 - A date is `Data.Time`: `local <$> getCurrentTime`, `format "2006-01-02"` (Go's way of writing one).
   `update` cannot ask what day it is: ask with a command at the start, and keep it in the model.
+
+## What happens, and in what order
+
+- `update` is given one message at a time, with the model that the last one left. The view is made again once for
+  all the messages of a moment, before the browser paints.
+- `goTo`, `goToInstead`, `goBack` and `focus` are done at once, before any other message: the `Moved` of a `goTo` is the next
+  one `update` gets. `focus` gives the focus once the page is as the new model says, so it can be to a field that
+  has just appeared; and to one that goes away nothing happens.
+- The commands of `perform` run each on its thread, at the same time, and their messages come when they end, in any
+  order, also when the person is on another page.
+- What has the same place in the view, or the same `keyed`, is the same element: it keeps its focus and what it has.
+  Give `keyed` to what can change places or go away from among others.
+
+## Every name
+
+```
+Vef        pages Pages {start :: Url -> (model, [Cmd msg]), update :: msg -> model -> (model, [Cmd msg]),
+                        subscriptions :: model -> [Sub msg], title :: model -> String, view :: model -> Html msg, moved :: Url -> msg}
+           pageWith PageWith {start :: (model, [Cmd msg]), update, subscriptions, view}     page Page {start, update, view}  -- no commands
+           perform :: IO msg -> Cmd msg    perform_ :: IO () -> Cmd msg    goTo, goToInstead :: Url -> Cmd msg    goBack :: Cmd msg
+           focus :: String -> Cmd msg      fmap over a Cmd, a Sub and an Html, for a part with messages of its own
+           every :: Double -> (Time -> msg) -> Sub msg (milliseconds)      await :: String -> IO a -> (a -> msg) -> Sub msg
+           onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp :: (Event -> msg) -> Sub msg
+           onResize, onVisibilityChange, onAnimationFrame, onAnimationFrameDelta, preventing
+Vef.Html   text :: String -> Html msg      node :: String -> [Attribute msg] -> [Html msg] -> Html msg, as every element:
+           div span p h1..h6 main_ section article header footer nav aside a br hr pre code blockquote cite strong em small sub sup mark
+           ul ol li dl dt dd table caption thead tbody tfoot tr th td img figure figcaption canvas audio video iframe details summary
+           form fieldset legend label input textarea button select option progress       link :: Url -> [Attribute msg] -> [Html msg] -> Html msg
+  String   class_ id_ title lang href target src alt type_ name placeholder accept min_ max_ step for_ action role value keyed
+  Bool     hidden disabled readonly required autofocus multiple selected checked novalidate
+  Int      rows cols colspan rowspan tabindex        Double  width height
+           style "color" "red"    aria "label" "Close"    attribute "any" "value"
+  events   onClick onDoubleClick onFocus onBlur onMouseEnter onMouseLeave onMouseDown onMouseUp onSubmit :: msg -> Attribute msg
+           onInput onChange :: (String -> msg) -> Attribute msg      onCheck :: (Bool -> msg) -> Attribute msg
+           on onPrevent onStop :: String -> (Event -> Maybe msg) -> Attribute msg      prevented :: String -> Attribute msg
+Vef.Event  key value :: Event -> String      checked :: Event -> Bool      clientX pageX offsetX (and Y) :: Event -> Double
+           button :: Event -> Int            string number bool "target.name" :: Event -> ...
+Vef.Url    Url {path :: [String], query :: [(String, String)], fragment :: String}      at :: [String] -> Url
+           param :: String -> Url -> String ("" if it is not there)      withParam :: String -> String -> Url -> Url ("" leaves it out)
+           withFragment :: String -> Url -> Url      address :: Url -> String      fromAddress :: String -> Url
+Vef.Http   data Error = NoAnswer String | BadStatus Int String | BadBody String
+           get delete :: String -> IO (Either Error String)      getJson :: FromJson a => String -> IO (Either Error a)
+           postJson :: (ToJson a, FromJson b) => String -> a -> IO (Either Error b)      post url contentType body
+           request :: String -> String -> String -> String -> IO (Either Error String)  -- method url contentType body
+Vef.Test   open :: Pages model msg -> String -> IO Screen      openWith :: PageWith model msg -> IO Screen      close
+           button linkTo field checkbox combobox heading listitem :: String -> Find, by their names      alert status :: Find
+           role :: String -> Find      named :: String -> Find -> Find      byId :: String -> Find
+           click submit :: Screen -> Find -> IO ()      write pick press :: Screen -> Find -> String -> IO ()      back :: Screen -> String -> IO ()
+           shown :: Screen -> IO (Html ())      titleOf addressOf focusOf :: Screen -> IO String (focusOf gives an id)
+           texts :: Find -> Html () -> [String]      textOf valueOf :: Find -> Html () -> String      isChecked :: Find -> Html () -> Bool
+           attributeOf :: String -> Find -> Html () -> Maybe String      has :: Html () -> Find -> Bool      asText :: Html () -> String
+           answering :: (String -> String -> String -> IO Answer) -> IO ()      ok :: ToJson a => a -> Answer      answer :: Int -> String -> Answer      unreachable
+Data.Json  deriving (ToJson, FromJson): a record is an object with its fields, and a Maybe is null or the value
+           encode :: ToJson a => a -> String      decode :: FromJson a => String -> Either String a      object ["name" .= x] :: Json
+Data.Time  getCurrentTime :: IO Time (UTC)      local :: Time -> Time      format :: String -> Time -> String      parse :: String -> String -> Either String Time
+```
+
+`Vef.File`, `Vef.Server`, `Vef.Svg`, `Vef.WebGL` and `Vef.Playground` say what they are for where they begin.
 
 ## The test
 
