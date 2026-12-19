@@ -1,7 +1,7 @@
 -- A program running on a page: what Vef's page, pageWith and pages become, and
 -- what Vef.Server shows from a server. This is for who writes something as
 -- those; a program of one's own only needs Vef.
-module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goHistoryBack, goFocus, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent) where
+module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goMoveNow, goHistoryBack, goFocus, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent) where
 
 import Control.Concurrent
 import Control.Exception (try)
@@ -19,18 +19,31 @@ data Program model msg = Program
   , view          :: model -> Html msg
   }
 
--- Something to do, on a page, whose result comes back as a message.
-newtype Cmd msg = Cmd (Page -> IO (Maybe msg))
+-- Something to do, on a page, whose result comes back as a message; or
+-- something that takes no time and is done before anything else happens, as
+-- going to an address: a key that is pressed next finds it done.
+data Cmd msg
+  = Cmd (Page -> IO (Maybe msg))
+  | Now (Page -> IO ())
 
 instance Functor Cmd where
-  fmap f (Cmd io) = Cmd (fmap (fmap f) . io)
+  fmap f = \case
+    Cmd io -> Cmd (fmap (fmap f) . io)
+    Now io -> Now io
 
 -- Something that happens: its name, how it is heard on a page, and the message
 -- of each time.
-data Sub msg = Sub String (Page -> (Event -> IO ()) -> IO Off) (Event -> msg)
+--
+-- Or something that is waited for: its name, and what starts waiting, given
+-- whom to tell.
+data Sub msg
+  = Sub String (Page -> (Event -> IO ()) -> IO Off) (Event -> msg)
+  | Await String ((msg -> IO ()) -> IO Off)
 
 instance Functor Sub where
-  fmap f (Sub name begin g) = Sub name begin (f . g)
+  fmap f = \case
+    Sub name begin g -> Sub name begin (f . g)
+    Await name begin -> Await name (\tell -> begin (tell . f))
 
 -- A subscription that is on: its name, what it does with an event now, and
 -- what ends it.
@@ -79,13 +92,15 @@ run page goesOn p = do
       let (m', commands) = p.update msg m
       writeIORef model m'
       subscribe m'
-      mapM_ execute commands
       isLate <- readIORef late
       unless isLate (writeIORef late True >> goNextFrame page (safely paint))
+      mapM_ execute commands
 
-    execute (Cmd io) = do
-      goWorking page 1
-      void (forkIO (safely (io page >>= mapM_ (alone . send)) >> goWorking page (-1)))
+    execute = \case
+      Now io -> io page
+      Cmd io -> do
+        goWorking page 1
+        void (forkIO (safely (io page >>= mapM_ (alone . send)) >> goWorking page (-1)))
 
     paint = do
       isLate <- readIORef late
@@ -112,7 +127,7 @@ run page goesOn p = do
 
     tell _ [] = pure ()
     tell e ((how, f) : rest) = case f e of
-      Nothing -> tell e rest
+      Nothing -> when how.quiet (goPrevent e) >> tell e rest
       Just msg -> do
         when how.prevent (goPrevent e)
         send msg
@@ -122,7 +137,17 @@ run page goesOn p = do
       old <- readIORef subscribed
       let wanted = numbered (p.subscriptions m)
       forM_ old $ \r -> unless (any ((== r.name) . fst) wanted) (goStop r.off)
-      new <- forM wanted $ \(name, Sub _ begin f) -> do
+      new <- forM wanted $ \(name, sub) -> begun old name sub
+      writeIORef subscribed new
+
+    begun old name = \case
+      Await _ begin -> case [r | r <- old, r.name == name] of
+        r : _ -> pure r
+        [] -> do
+           hear <- newIORef (\_ -> pure ())
+           off <- begin (alone . send)
+           pure Running {name, hear, off}
+      Sub _ begin f -> do
         -- a frame's message is painted in that frame, and not in the next; and
         -- a move at once, for the browser to go where the page was
         let hear e = do
@@ -135,7 +160,6 @@ run page goesOn p = do
              ref <- newIORef hear
              off <- begin page (\e -> safely (readIORef ref >>= \h -> h e))
              pure Running {name, hear = ref, off}
-      writeIORef subscribed new
 
     -- the whole page, where there is nothing
     make = do
@@ -173,8 +197,11 @@ numbered :: [Sub msg] -> [(String, Sub msg)]
 numbered subs = go [] subs
   where
     go _ [] = []
-    go before (s@(Sub name _ _) : rest) =
-      let n = length (filter (== name) before)
+    go before (s : rest) =
+      let name = case s of
+            Sub n' _ _ -> n'
+            Await n' _ -> n'
+          n = length (filter (== name) before)
        in (if n == 0 then name else name ++ " " ++ show n, s) : go (name : before) rest
 
 -- The browser's page -----------------------------------------------------------
@@ -293,6 +320,7 @@ foreign import go ".Stop()" goStop :: Off -> IO ()
 foreign import go ".Here()" goHere :: Page -> IO String
 foreign import go ".Moves" goMoves :: Page -> (Event -> IO ()) -> IO Off
 foreign import go ".Move" goMove :: Page -> String -> Bool -> IO ()
+foreign import go ".MoveNow" goMoveNow :: Page -> String -> Bool -> IO ()
 foreign import go ".Back()" goHistoryBack :: Page -> IO ()
 foreign import go ".Focus" goFocus :: Page -> String -> IO ()
 foreign import go ".Arrive()" goArrive :: Page -> IO ()

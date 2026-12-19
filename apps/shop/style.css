@@ -1,0 +1,9 @@
+body { font: 16px/1.4 system-ui; max-width: 60rem; margin: 0 auto; padding: 1rem; color: #222; background: #fff; }
+nav { display: flex; gap: 1rem; } nav a[aria-current] { font-weight: bold; text-decoration: none; color: inherit; }
+[role=alert], .wrong { color: #b00020; }
+.tools { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+input, select, button { font: inherit; padding: .3rem .5rem; }
+table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: .2rem .5rem; border-bottom: 1px solid #ddd; }
+.field { display: grid; grid-template-columns: 7rem minmax(0, 16rem) auto; gap: .5rem; align-items: center; margin: .5rem 0; }
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; } .column { background: #f2f2f2; padding: .5rem; border-radius: 6px; min-height: 22rem; } .over { background: #e2ecf7; }
+.column h2 { font-size: 1rem; margin: 0 0 .5rem; } .card { background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: .5rem; margin: 0 0 .5rem; cursor: grab; } .dragged { opacity: .4; } .before { border-top: 3px solid #2a6fb0; }

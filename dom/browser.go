@@ -179,6 +179,9 @@ func Prevent(e Value) { e.Call("preventDefault") }
 // Off ends what On, Every and Frames began.
 type Off struct{ stop func() }
 
+// OffOf ends what is waited for (Vef's await).
+func OffOf(stop func()) Off { return Off{stop} }
+
 func (o Off) Stop() { o.stop() }
 
 // NextFrame runs f before the browser paints again.

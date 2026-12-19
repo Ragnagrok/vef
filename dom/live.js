@@ -39,12 +39,17 @@ const send = async () => {
   sending = false;
   send();
 };
+// Whether an element, or one around it, says this of an event (withPrevented).
+const said = (n, what, event) => {
+  for (; n !== root; n = n.parentNode) if ((n.dataset?.[what] ?? "").split(" ").includes(event)) return true;
+};
 const heard = (e) => {
   const p = [];
   let n = e.target;
   if (n === root || !root.contains(n)) return;
+  if (said(n, "vefQuiet", e.type)) return e.preventDefault();
   for (; n.parentNode !== root; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n));
-  for (let n = e.target; n !== root; n = n.parentNode) if ((n.dataset?.vefPrevent ?? "").split(" ").includes(e.type)) e.preventDefault();
+  if (said(e.target, "vefPrevent", e.type)) e.preventDefault();
   const i = tell({ l: e.type, p, b: e.bubbles, e: data(e) });
   if (e.type === "input" || e.type === "change") e.target.vefSent = i;
 };

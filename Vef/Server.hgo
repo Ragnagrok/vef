@@ -18,7 +18,7 @@
 --   rendered "/" (directory "web") (\r -> program (serverFor calls r))      -- and here
 --   live "/" blank (\r -> program (serverFor calls r))                      -- or only here
 --
--- This is an experiment, and may change.
+-- Which is better for a page, with what each takes, is in docs/site.md.
 module Vef.Server (rendered, live, blank, serverFor) where
 
 import Control.Concurrent

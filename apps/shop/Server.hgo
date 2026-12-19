@@ -1,0 +1,36 @@
+-- The server of the shop: it answers the calls of Api, and gives the pages, in
+-- one of three ways: for the browser to run them, which vef web has built; the
+-- same, with the page already made here; or running it here.
+--
+--   go run ./cmd/vef web apps/shop -base /
+--   hago run -i . apps/shop/Server.hgo rendered 8080
+import Answers
+import qualified Data.String as S
+import Network.HTTP.Call
+import Network.HTTP.Server
+import Page
+import System.Environment (getArgs)
+import Vef.Server
+
+main :: IO ()
+main = getArgs >>= \case
+  [how, port] -> serving how port "apps/shop/web"
+  [how, port, built] -> serving how port built
+  _ -> putStrLn "usage: hago run -i . apps/shop/Server.hgo (browser|rendered|live) PORT [WEB-DIRECTORY]"
+
+serving :: String -> String -> FilePath -> IO ()
+serving how port built = do
+  box <- newStore
+  let calls = callRoutes (\_ -> pure (Just ())) (server box)
+      page r = program (serverFor calls r)
+  shown <- case how of
+    "browser" -> pure [files "/" (orPage "index.html" (directory built))]
+    "rendered" -> rendered "/" (directory built) page
+    "live" -> readFile "apps/shop/style.css" >>= either (error . show) (\css -> live "/" (S.replace "</head>" ("<style>\n" ++ css ++ "</style>\n</head>") blank) page)
+    _ -> error "browser, rendered or live"
+  -- port 0 is any that is free, as check.sh asks
+  listen ("localhost:" ++ port) >>= \case
+    Left why -> putStrLn why
+    Right l -> do
+      putStrLn ("serving on http://" ++ address l)
+      serveOn defaultSettings l (shown ++ calls)

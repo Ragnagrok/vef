@@ -28,10 +28,12 @@ module Vef
   ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..), pagesAt, programOf, resuming
   , Cmd, perform, perform_, goTo, goToInstead, goBack, focus
   , Sub, every, onAnimationFrame, onAnimationFrameDelta, onResize, onVisibilityChange
-  , onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp, preventing
+  , onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp, preventing, await
   , windowSize
   ) where
 
+import Control.Concurrent
+import Control.Concurrent.Async (race)
 import Control.Monad
 import Data.Json (FromJson, decode)
 import Data.Time (Time, addSeconds, fromUnix, local)
@@ -133,17 +135,17 @@ perform_ io = Cmd (\_ -> Nothing <$ io)
 -- one there is, to which the browser's button does not go back: for what is
 -- being searched for, at each letter. goBack is that button.
 goTo, goToInstead :: Url -> Cmd msg
-goTo url = Cmd (\page -> Nothing <$ goMove page (address url) False)
-goToInstead url = Cmd (\page -> Nothing <$ goMove page (address url) True)
+goTo url = Now (\page -> goMoveNow page (address url) False)
+goToInstead url = Now (\page -> goMoveNow page (address url) True)
 
 goBack :: Cmd msg
-goBack = Cmd (\page -> Nothing <$ goHistoryBack page)
+goBack = Now goHistoryBack
 
 -- Gives the focus to the element with this id, once the page is as the new
 -- model says: to the first field that is wrong, or to what opened a dialog that
 -- was closed.
 focus :: String -> Cmd msg
-focus id = Cmd (\page -> Nothing <$ goFocus page id)
+focus id = Now (\page -> goFocus page id)
 
 -- Subscriptions ----------------------------------------------------------------
 
@@ -194,7 +196,26 @@ onDocument event f = Sub event (\page -> goOn page "document" event) f
 --
 --   preventing ((== " ") . key) (onKeyDown (Pressed . key))
 preventing :: (Event -> Bool) -> Sub msg -> Sub msg
-preventing which (Sub name begin f) = Sub name (\page hear -> begin page (\e -> when (which e) (goPrevent e) >> hear e)) f
+preventing which = \case
+  Sub name begin f -> Sub name (\page hear -> begin page (\e -> when (which e) (goPrevent e) >> hear e)) f
+  other -> other
+
+-- What an action gives when it ends, however long it takes: what another
+-- person changes, which the server says then. It starts when the name is
+-- there, is stopped when it is not any more, and is not started again under the
+-- same name: so the name says what is waited for.
+--
+--   subscriptions = \model -> [await ("after " ++ show model.version) (askTo server api.after model.version) Changed]
+--
+-- It is not a command since a page is not complete until its commands end
+-- (Vef.Server, Vef.Test), and this one may never.
+await :: String -> IO a -> (a -> msg) -> Sub msg
+await name action f = Await name $ \tell -> do
+  stop <- newEmptyMVar
+  forkIO (race (takeMVar stop) action >>= either pure (tell . f))
+  pure (goOff (() <$ tryPutMVar stop ()))
+
+foreign import go "github.com/Ragnagrok/vef/dom.OffOf" goOff :: IO () -> Off
 
 windowSize :: IO (Double, Double)
 windowSize = (,) <$> goWidth <*> goHeight

@@ -65,7 +65,9 @@ func follow() {
 
 // Move goes to an address, from the program's first: instead of the one there
 // is, or after it.
-func (p *Page) Move(to string, instead bool) {
+func (p *Page) Move(to string, instead bool) { p.MoveNow(to, instead) }
+
+func (p *Page) MoveNow(to string, instead bool) {
 	here.Here()
 	move(base+to[1:], instead)
 }

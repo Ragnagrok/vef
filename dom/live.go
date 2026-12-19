@@ -38,6 +38,7 @@ type place struct {
 	count   int           // how many there have been
 	closed  bool
 	working int
+	frames  []func()      // what is to be done in the next frame, the one that is being done first
 	quiet   chan struct{} // closed when no command is working
 	streams int
 	left    time.Time // when the last stream ended, or the page was made
@@ -362,6 +363,9 @@ func (p *Page) hear(number int, e event) {
 // Off ends what On, Every and Frames began.
 type Off struct{ stop func() }
 
+// OffOf ends what is waited for (Vef's await).
+func OffOf(stop func()) Off { return Off{stop} }
+
 func (o Off) Stop() { o.stop() }
 
 func (p *Page) On(of, event string, f func(Value)) Off {
@@ -380,11 +384,31 @@ func (p *Page) On(of, event string, f func(Value)) Off {
 }
 
 func (p *Page) NextFrame(f func()) {
-	go func() {
+	p.Working(1)
+	p.out.Lock()
+	defer p.out.Unlock()
+	p.frames = append(p.frames, f)
+	if len(p.frames) == 1 {
+		go p.paint()
+	}
+}
+
+// paint does what was asked for the next frame, in the order it was asked: the
+// focus is given once the element is there.
+func (p *Page) paint() {
+	for more := true; more; {
 		p.Lock()
-		defer p.Unlock()
+		p.out.Lock()
+		f := p.frames[0]
+		p.out.Unlock()
 		f()
-	}()
+		p.Unlock()
+		p.out.Lock()
+		p.frames = p.frames[1:]
+		more = len(p.frames) > 0
+		p.out.Unlock()
+		p.Working(-1)
+	}
 }
 
 func (p *Page) Every(ms float64, f func(Value)) Off {
@@ -434,11 +458,16 @@ func (p *Page) Moves(f func(Value)) Off {
 	return Off{func() { p.told = nil }}
 }
 
-// Move is called by a command, which holds nothing.
+// Move is for who does not hold the page, a test; and MoveNow for who does, the
+// program: so the message that the address is another comes before any other.
 func (p *Page) Move(to string, instead bool) {
-	p.say(func(m *message) { m.Go = append(m.Go, []any{to, instead}) })
 	p.Lock()
 	defer p.Unlock()
+	p.MoveNow(to, instead)
+}
+
+func (p *Page) MoveNow(to string, instead bool) {
+	p.say(func(m *message) { m.Go = append(m.Go, []any{to, instead}) })
 	p.moved(to)
 }
 

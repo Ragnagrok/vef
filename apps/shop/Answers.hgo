@@ -1,0 +1,68 @@
+-- The shop itself: ten thousand orders, a board and who has signed up, in
+-- memory, and a version that goes up with each change.
+module Answers (Store, newStore, server) where
+
+import Api
+import Control.Concurrent
+import qualified Data.String as S
+import Network.HTTP.Call
+import Prelude hiding (find)
+import System.Timeout (timeout)
+
+data State = State {orders :: [Order], cards :: [Card], names :: [String], version :: Int, changed :: MVar ()}
+
+type Store = MVar State
+
+newStore :: IO Store
+newStore = newEmptyMVar >>= \changed -> newMVar State
+  { orders = [Order {id = n, customer = pick people n ++ " " ++ pick families (n `div` 7), city = pick cities (n * 13), cents = 500 + n * 7919 `mod` 90000, status = pick [minBound .. maxBound] (n `div` 6)} | n <- [1 .. 10000]]
+  , cards = [Card {id = n, title, column = n `mod` 3} | (n, title) <- zip [0 ..] ["Paint the window", "Order boxes", "Count the stock", "Call the bank", "Fix the till", "Write to Ana", "Change the bulb", "Plan the sale", "Clean the shelves"]]
+  , names = ["ana", "bruno"]
+  , version = 1
+  , changed
+  }
+  where
+    pick xs n = case xs !! (n `mod` length xs) of
+      Just x -> x
+      Nothing -> error "nothing to pick"
+    people = ["Ana", "Bruno", "Carla", "Diego", "Elsa", "Fabio", "Greta", "Hugo"]
+    families = ["Acosta", "Benítez", "Costa", "Duarte", "Espinoza", "Ferreyra", "Gómez"]
+    cities = ["Rosario", "Córdoba", "Salta", "Mendoza", "La Plata", "Ushuaia"]
+
+server :: Store -> Shop (Answer ())
+server store =
+  Shop
+    { find = Anyone (\q -> found q <$> readMVar store)
+    , change = Anyone (\c -> write (\s -> s {orders = [if o.id == c.id then o {status = c.status} else o | o <- s.orders]}) >> pure True)
+    , taken = Anyone (\name -> (\s -> elem (S.toLower name) s.names) <$> readMVar store)
+    , regions = Anyone (\country -> pure (fromMaybe [] (lookup country [("Argentina", ["Chaco", "Salta", "Santa Fe"]), ("Uruguay", ["Colonia", "Rocha", "Salto"])])))
+    , signUp = Anyone (\u -> do
+        s <- readMVar store
+        if elem (S.toLower u.name) s.names then pure (Left "that name is taken") else write (\s' -> s' {names = S.toLower u.name : s'.names}) >> pure (Right (length s.names + 1)))
+    , board = Anyone (\() -> seen <$> readMVar store)
+    , move = Anyone (\m -> seen <$> write (\s -> s {cards = moved m s.cards}))
+    , after = Anyone (\v -> fromMaybe v <$> timeout 30000000 (later v))
+    }
+  where
+    seen s = Board {cards = s.cards, version = s.version}
+    write f = modifyMVar store $ \s -> do
+      changed <- newEmptyMVar
+      putMVar s.changed ()
+      let s' = (f s) {version = s.version + 1, changed}
+      pure (s', s')
+    -- who waits has the box of the version that is now, which the next fills
+    later v = readMVar store >>= \s -> if s.version > v then pure s.version else readMVar s.changed >> later v
+
+found :: Query -> State -> Found
+found q s = Found {orders = take 20 (drop (20 * q.page) (if q.descending then reverse matching else matching)), count = length matching, cents = sum (map (.cents) matching), version = s.version}
+  where
+    text = S.toLower (S.strip q.text)
+    matching = [o | o <- s.orders, maybe True (== o.status) q.only, S.isInfixOf text (S.toLower o.customer) || S.isInfixOf text (S.toLower o.city) || show o.id == text]
+
+moved :: Move -> [Card] -> [Card]
+moved m cards = case partition' ((== m.id) . (.id)) cards of
+  ([c], rest) -> case m.before of
+      Just other | (front, back@(_ : _)) <- break ((== other) . (.id)) rest -> front ++ c {column = m.column} : back
+      _ -> rest ++ [c {column = m.column}]
+  _ -> cards
+  where partition' f xs = (filter f xs, filter (\x -> not (f x)) xs)

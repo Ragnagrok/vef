@@ -33,7 +33,8 @@ An error says the place, what is wrong, and often what to write instead. Believe
   `model {name}` is `model {name = name}`.
 - **A `case` has every constructor,** or it does not compile. `\case` is there.
 - **Everything is computed where it is bound,** but for what has the type `Lazy a`, as the tail of a
-  list. There is nothing to add for it.
+  list. There is nothing to add for it, but `fromMaybe (error "none") x` fails always, since an argument
+  is computed before the call: write the `case`.
 - `div`, `span` and `for_` are in the Prelude too: a page says `import Prelude hiding (div, for_, span)`.
 - No `Data.Text`, no `mtl` to install: what there is, is in the library, with Hago.
 - No `forall` inside a type. No type families. No Template Haskell.
@@ -174,7 +175,12 @@ viewOne n = div [] [h1 [] [text n.title], p [] [text (if n.pinned then "Pinned" 
 - **What is only there sometimes** is a list with a condition: `[p [] [text why] | Just why <- [wrong]]`.
 - **A field has what the view says,** so one with `value` needs its `onInput`. A `select` takes `value`,
   with `onInput`, and each `option` its own.
+- A form that says itself what is wrong has `novalidate True`: a browser does not send one with a `required`
+  field that is empty, or a `type_ "email"` with no @, and `onSubmit` hears nothing.
 - `onSubmit` goes on the `form`; the button says `type_ "submit"`, and the others `type_ "button"`.
+- What another person changes is waited for with `await`, a subscription, and not with a command.
+- A message carries what was written, `Wrote field text`, and not a whole model made in the view, which may be
+  of before the last message. An answer carries what was asked, if that can change before it comes.
 - `link` is for the program's own addresses, which do not load the page again; `a` with `href` for the
   others. `goTo` is a link from `update`, and `goToInstead` one that the browser's button skips.
 - `Moved` comes for every change of address, those of `goToInstead` too, and before what the user does

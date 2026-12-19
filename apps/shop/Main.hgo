@@ -1,0 +1,6 @@
+import Page
+import Vef
+import Vef.Http (ownServer)
+
+main :: IO ()
+main = pages (resuming (program ownServer))

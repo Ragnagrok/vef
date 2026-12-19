@@ -43,8 +43,9 @@ data Property = Value String | Checked Bool
   deriving (Eq, Show)
 
 -- Whether the browser does what it does by itself too (a form that is sent, a
--- file that is opened when it is dropped), and the elements around hear of it.
-data How = How {prevent :: Bool, stop :: Bool}
+-- file that is opened when it is dropped), and the elements around hear of it;
+-- and whether it is only for that, and gives no message.
+data How = How {prevent, stop, quiet :: Bool}
   deriving (Eq, Show)
 
 foreign import go type "github.com/Ragnagrok/vef/dom.Value" Canvas
@@ -285,7 +286,8 @@ withPrevented :: Html msg -> Html msg
 withPrevented = \case
   Text s -> Text s
   Remember k made html -> Remember k made (withPrevented html)
-  Node space tag as cs -> Node space tag (as ++ [Attribute "data-vef-prevent" (S.intercalate " " events) | events <- [[event | On event how _ <- as, how.prevent]], not (null events)]) (map withPrevented cs)
+  Node space tag as cs -> Node space tag (as ++ said "data-vef-prevent" (\how -> how.prevent && not how.quiet) as ++ said "data-vef-quiet" (.quiet) as) (map withPrevented cs)
+  where said name which as = [Attribute name (S.intercalate " " events) | events <- [[event | On event how _ <- as, which how]], not (null events)]
 
 void :: [String]
 void = ["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]

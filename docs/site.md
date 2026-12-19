@@ -168,11 +168,37 @@ rendered "/" (directory "web") (\r -> program (serverFor calls r))      -- its s
 in the browser, and in the server a function, with the same types and the same permissions.
 
 `live`, in place of `rendered`, has the program go on in the server. The browser gets the page and
-2 KB of JavaScript, which tells the server what happens and makes the changes that come back. It is
-for a page with much to ask the server and little that has to move at once: each event goes through
-the network, and an open page takes some 100 KB of the server's memory.
+2 KB of JavaScript, which tells the server what happens and makes the changes that come back.
 
-This part is an experiment, and may change.
+Which of the three is better depends on the page. [`apps/shop`](https://github.com/Ragnagrok/vef/tree/main/apps/shop)
+is one program with the orders of a shop, a form and a board whose cards are dragged, and runs in any of
+them. On a phone's network, 150 ms away, and with its processor:
+
+| | `live` | `rendered` | in the browser |
+| --- | --- | --- | --- |
+| The orders are seen | 0.2 s | 0.4 s | 3.0 s |
+| and can be searched | 0.6 s | 2.9 s | 3.1 s |
+| It weighs, compressed | 5 KB | 444 KB | 444 KB |
+| A key, and what is wrong in the field | 156 ms | 17 ms | 18 ms |
+| The column under a card that is dragged | 194 ms | 49 ms | 44 ms |
+| What the server has to be asked | 160 to 200 ms | 180 to 220 ms | 180 to 230 ms |
+| Memory of the server for each page open | 120 to 360 KB | none | none |
+
+So `live` is for what is mostly asking the server: what an office uses, a form, a list with its search.
+`rendered` is for a page that answers to each key or to the mouse, or that has to go on with no network.
+What is written in a field is never late: the browser shows it at once in the three.
+
+## What others change
+
+`await` is a subscription to something that ends when it ends, as a call that the server answers when
+there is something new:
+
+```haskell
+subscriptions = \model -> [await ("after " ++ show model.version) (askTo server api.after model.version) Changed]
+```
+
+It starts when its name is there and stops when it is not, so each version is waited for once. With it,
+what one person changes in the shop is seen by the others at once.
 
 ## Trying a page, without a browser
 

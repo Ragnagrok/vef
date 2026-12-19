@@ -25,11 +25,11 @@ module Vef.Html
   , form, fieldset, legend, label, input, textarea, button, select, option, progress
     -- attributes
   , keyed, class_, id_, style, title, lang, hidden, href, target, src, alt, width, height
-  , type_, name, value, checked, placeholder, disabled, readonly, required, autofocus, multiple, accept, selected
+  , type_, name, value, checked, placeholder, disabled, readonly, required, autofocus, multiple, accept, selected, novalidate
   , min_, max_, step, rows, cols, for_, action, colspan, rowspan, tabindex, role, aria
     -- events
   , onClick, onDoubleClick, onInput, onChange, onCheck, onSubmit, onFocus, onBlur
-  , onMouseEnter, onMouseLeave, onMouseDown, onMouseUp, on, onPrevent, onStop
+  , onMouseEnter, onMouseLeave, onMouseDown, onMouseUp, on, onPrevent, prevented, onStop
   ) where
 
 import Prelude hiding (div, span)
@@ -197,7 +197,7 @@ rowspan n = attribute "rowspan" (show n)
 tabindex n = attribute "tabindex" (show n)
 
 -- There or not.
-hidden, disabled, readonly, required, autofocus, multiple, selected :: Bool -> Attribute msg
+hidden, disabled, readonly, required, autofocus, multiple, selected, novalidate :: Bool -> Attribute msg
 hidden = whether "hidden"
 disabled = whether "disabled"
 readonly = whether "readonly"
@@ -205,6 +205,11 @@ required = whether "required"
 autofocus = whether "autofocus"
 multiple = whether "multiple"
 selected = whether "selected"
+
+-- Of a form: a browser does not send one with a field that is required and
+-- empty, or an email with no @, and says so itself, so onSubmit hears nothing.
+-- With this it is the program that says what is wrong.
+novalidate = whether "novalidate"
 
 -- An attribute of no name is none.
 whether :: String -> Bool -> Attribute msg
@@ -249,13 +254,20 @@ onSubmit msg = onPrevent "submit" (\_ -> Just msg)
 --
 --   on "keydown" (\e -> if key e == "Enter" then Just Send else Nothing)
 on :: String -> (Event -> Maybe msg) -> Attribute msg
-on event f = On event How {prevent = False, stop = False} f
+on event f = On event How {prevent = False, stop = False, quiet = False} f
 
 -- As on, and the browser does not do what it does by itself when there is a
 -- message: drop an image in the page and it opens it.
 onPrevent :: String -> (Event -> Maybe msg) -> Attribute msg
-onPrevent event f = On event How {prevent = True, stop = False} f
+onPrevent event f = On event How {prevent = True, stop = False, quiet = False} f
+
+-- The browser does not do what it does by itself with this event, and nobody is
+-- told: a place where something is dropped has prevented "dragover", or the
+-- browser does not let it be dropped there. In a page that runs in its server
+-- (Vef.Server) nothing goes through the network for it.
+prevented :: String -> Attribute msg
+prevented event = On event How {prevent = True, stop = False, quiet = True} (\_ -> Nothing)
 
 -- As on, and the elements around do not hear it.
 onStop :: String -> (Event -> Maybe msg) -> Attribute msg
-onStop event f = On event How {prevent = False, stop = True} f
+onStop event f = On event How {prevent = False, stop = True, quiet = False} f

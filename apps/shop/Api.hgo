@@ -1,0 +1,49 @@
+-- What the pages of the shop ask their server.
+module Api where
+
+import Data.Json
+import Network.HTTP.Call (Call, Calls (..))
+
+data Status = New | Paid | Sent | Returned
+  deriving (Eq, Ord, Show, Enum, Bounded, ToJson, FromJson)
+
+data Order = Order {id :: Int, customer :: String, city :: String, cents :: Int, status :: Status}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- A page of the orders, of which there are more than a browser should have.
+data Query = Query {text :: String, only :: Maybe Status, descending :: Bool, page :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Found = Found {orders :: [Order], count :: Int, cents :: Int, version :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Change = Change {id :: Int, status :: Status}
+  deriving (ToJson, FromJson)
+
+data SignUp = SignUp {name, email, password, country, region :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Card = Card {id :: Int, title :: String, column :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- To a column, before another card or at the end.
+data Move = Move {id :: Int, column :: Int, before :: Maybe Int}
+  deriving (ToJson, FromJson)
+
+data Board = Board {cards :: [Card], version :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Shop f = Shop
+  { find :: f Query Found
+  , change :: f Change Bool
+  , taken :: f String Bool
+  , regions :: f String [String]
+  , signUp :: f SignUp (Either String Int)
+  , board :: f () Board
+  , move :: f Move Board
+  , after :: f Int Int -- waits for a version later than this one, half a minute at most
+  }
+  deriving (Calls)
+
+api :: Shop Call
+api = calls

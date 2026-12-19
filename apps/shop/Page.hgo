@@ -1,0 +1,261 @@
+-- The back office of a shop, for trying what runs in a server (Vef.Server's
+-- live) with pages as there are: the orders, a form to sign up, and a board
+-- whose cards are dragged. What one person changes, the others see.
+--
+-- Main runs it in the browser, and Server can also make it, or run it there.
+module Page (program) where
+
+import Api
+import Control.Concurrent (threadDelay)
+import Data.Json (FromJson, ToJson)
+import Data.List (intercalate)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Prelude hiding (div, find, for_, span)
+import Vef
+import Vef.Html
+import Vef.Http (Error (..), Server, askTo)
+import Vef.Url
+
+program :: Server -> Pages Model Msg
+program server = Pages
+  { start = start server
+  , update = update server
+  , subscriptions = \m -> [await ("after " ++ show v ++ " " ++ show m.tries) (threadDelay (min 10 m.tries * 1000000) >> askTo server api.after v) Later | Just v <- [versionOf m]]
+  , title = \m -> case m.page of
+      Orders -> "Orders"
+      Form -> "Sign up"
+      TheBoard -> "Board"
+      Nowhere -> "Not found"
+  , view
+  , moved = Moved
+  }
+
+data Which = Orders | Form | TheBoard | Nowhere
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model
+  { page :: Which
+  , query :: Query
+  , found :: Maybe Found
+  , user :: SignUp
+  , left :: [String] -- the fields that have been written in and left, whose problems are said
+  , nameTaken :: Maybe (String, Bool)
+  , regions :: [String]
+  , signed :: Maybe (Either String Int)
+  , board :: Maybe Board
+  , dragged :: Maybe Int
+  , over :: Maybe (Int, Maybe Int)
+  , problem :: String
+  , tries :: Int
+  }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Moved Url
+  | Asked Query
+  | Got Query (Either Error Found)
+  | Set Int Status
+  | Changed (Either Error Bool)
+  | Later (Either Error Int)
+  | Wrote String String
+  | Left' String
+  | Taken String (Either Error Bool)
+  | Regions (Either Error [String])
+  | SignUp'
+  | Signed (Either Error (Either String Int))
+  | GotBoard (Either Error Board)
+  | Drag Int
+  | Over Int (Maybe Int)
+  | Drop
+  | DragEnd
+
+start :: Server -> Url -> (Model, [Cmd Msg])
+start server url = (model, load server model)
+  where
+    model = at' url Model
+      { page = Nowhere, query = Query {text = "", only = Nothing, descending = True, page = 0}, found = Nothing
+      , user = SignUp {name = "", email = "", password = "", country = "", region = ""}, left = [], nameTaken = Nothing, regions = [], signed = Nothing
+      , board = Nothing, dragged = Nothing, over = Nothing, problem = "", tries = 0 }
+
+at' :: Url -> Model -> Model
+at' url m = case url.path of
+  [] -> m {page = Orders, query = Query {text = param "q" url, only = lookup (param "status" url) [(show s, s) | s <- statuses], descending = param "oldest" url == "", page = fromMaybe 1 (read (param "page" url)) - 1}}
+  ["signup"] -> m {page = Form}
+  ["board"] -> m {page = TheBoard}
+  _ -> m {page = Nowhere}
+
+address :: Query -> Url
+address q = at [] |> withParam "q" q.text |> withParam "status" (maybe "" show q.only) |> withParam "oldest" (if q.descending then "" else "1") |> withParam "page" (if q.page == 0 then "" else show (q.page + 1))
+
+statuses :: [Status]
+statuses = [minBound .. maxBound]
+
+load :: Server -> Model -> [Cmd Msg]
+load server m = case m.page of
+  Orders -> [perform (Got m.query <$> askTo server api.find m.query)]
+  TheBoard -> [perform (GotBoard <$> askTo server api.board ())]
+  _ -> []
+
+-- That of what is seen, if it is something that others change.
+versionOf :: Model -> Maybe Int
+versionOf m = case m.page of
+  Orders -> (.version) <$> m.found
+  TheBoard -> (.version) <$> m.board
+  _ -> Nothing
+
+update :: Server -> Msg -> Model -> (Model, [Cmd Msg])
+update server msg m = case msg of
+  Moved url -> let m' = at' url m in (m', if (m'.page, m'.query) == (m.page, m.query) then [] else load server m')
+  Asked q -> let m' = m {query = q} in (m', goToInstead (address q) : load server m')
+  -- an answer to what is not asked any more, which may come after the next's
+  Got q _ | q /= m.query -> (m, [])
+  Got _ (Right f) -> (m {found = Just f, problem = "", tries = 0}, [])
+  Got _ (Left _) -> failed
+  Set n status -> (m {found = (\f -> f {orders = [if o.id == n then o {status} else o | o <- f.orders]}) <$> m.found}, [perform (Changed <$> askTo server api.change Change {id = n, status})])
+  Changed (Right _) -> (m, [])
+  Changed (Left _) -> failed
+  -- nothing in half a minute is asked again, as what has changed
+  Later (Right v) | Just v == versionOf m -> (m {tries = m.tries + 1}, [])
+                  | otherwise -> (m, if isJust m.dragged then [] else load server m)
+  Later (Left _) -> (m {tries = m.tries + 1}, [])
+  Wrote field s -> (m {user = written field s m.user, signed = Nothing}, case field of
+    "name" | S.length s >= 3 -> [perform (Taken s <$> askTo server api.taken s)]
+    "country" -> [perform (Regions <$> askTo server api.regions s)]
+    _ -> [])
+  Left' field -> (m {left = field : m.left}, [])
+  Taken name (Right taken) | name == m.user.name -> (m {nameTaken = Just (name, taken)}, [])
+  Taken _ _ -> (m, [])
+  Regions (Right regions) -> (m {regions}, [])
+  Regions (Left _) -> failed
+  SignUp' -> case problems m of
+    [] -> (m, [perform (Signed <$> askTo server api.signUp m.user)])
+    (field, _) : _ -> (m {left = fields}, [focus field])
+  Signed (Right r) -> (m {signed = Just r}, [])
+  Signed (Left _) -> failed
+  GotBoard (Right b) -> (m {board = Just b, problem = "", tries = 0}, [])
+  GotBoard (Left _) -> failed
+  Drag n -> (m {dragged = Just n}, [])
+  Over column before -> (if isJust m.dragged then m {over = Just (column, before)} else m, [])
+  Drop | Just n <- m.dragged, Just (column, before) <- m.over -> (m {dragged = Nothing, over = Nothing}, [perform (GotBoard <$> askTo server api.move Move {id = n, column, before = if before == Just n then Nothing else before})])
+       | otherwise -> (m {dragged = Nothing, over = Nothing}, [])
+  DragEnd -> (m {dragged = Nothing, over = Nothing}, [])
+  where failed = (m {problem = "The server does not answer"}, [])
+
+-- A message has what was written and not the whole user, which two that come
+-- together would each make of the same one.
+written :: String -> String -> SignUp -> SignUp
+written field s u = case field of
+  "name" -> u {name = s}
+  "email" -> u {email = s}
+  "password" -> u {password = s}
+  "country" -> u {country = s, region = ""}
+  "region" -> u {region = s}
+  _ -> u
+
+view :: Model -> Html Msg
+view m =
+  div []
+    [ nav [] [link (at path) [aria "current" "page" | m.page == page] [text name] | (path, page, name) <- [([], Orders, "Orders"), (["board"], TheBoard, "Board"), (["signup"], Form, "Sign up")]]
+    , p [role "alert"] [text m.problem]
+    , case m.page of
+        Orders -> viewOrders m
+        Form -> viewForm m
+        TheBoard -> maybe (text "…") (viewBoard m) m.board
+        Nowhere -> h1 [] [text "Not found"]
+    ]
+
+viewOrders :: Model -> Html Msg
+viewOrders m =
+  main_ []
+    [ h1 [] [text "Orders"]
+    , div [class_ "tools"]
+        [ input [type_ "search", aria "label" "Search", placeholder "Customer, city or number", value q.text, onInput (\text -> Asked q {text, page = 0})] []
+        , select [aria "label" "Status", value (maybe "" show q.only), onInput (\s -> Asked q {only = lookup s [(show x, x) | x <- statuses], page = 0})]
+            (option [value ""] [text "Any status"] : [option [value (show s)] [text (show s)] | s <- statuses])
+        , button [type_ "button", onClick (Asked q {descending = not q.descending, page = 0})] [text (if q.descending then "Newest first" else "Oldest first")]
+        ]
+    , case m.found of
+        Nothing -> p [role "status"] [text "…"]
+        Just f ->
+          div []
+            [ p [role "status"] [text (show f.count ++ " orders, " ++ money f.cents)]
+            , table []
+                [ thead [] [tr [] [th [] [text t] | t <- ["Number", "Customer", "City", "Total", "Status"]]]
+                , tbody [] [row o | o <- f.orders]
+                ]
+            , div [class_ "tools"]
+                [ button [type_ "button", disabled (q.page == 0), onClick (Asked q {page = q.page - 1})] [text "Before"]
+                , span [] [text ("Page " ++ show (q.page + 1) ++ " of " ++ show (max 1 (quot (f.count + 19) 20)))]
+                , button [type_ "button", disabled (20 * (q.page + 1) >= f.count), onClick (Asked q {page = q.page + 1})] [text "After"]
+                ]
+            ]
+    ]
+  where
+    q = m.query
+    row o = tr [keyed (show o.id)]
+      [ td [] [text (show o.id)], td [] [text o.customer], td [] [text o.city], td [] [text (money o.cents)]
+      , td [] [select [aria "label" ("Status of " ++ show o.id), value (show o.status), onInput (\s -> maybe DragEnd (Set o.id) (lookup s [(show x, x) | x <- statuses]))] [option [value (show s)] [text (show s)] | s <- statuses]]
+      ]
+
+money :: Int -> String
+money cents = "$" ++ show (quot cents 100) ++ "." ++ S.drop 1 (show (100 + cents `mod` 100))
+
+fields :: [String]
+fields = ["name", "email", "password", "country", "region"]
+
+-- What is wrong, by its field, in the order of the form.
+problems :: Model -> [(String, String)]
+problems m = catMaybes'
+  [ if S.length u.name < 3 then Just ("name", "Three letters at least") else if m.nameTaken == Just (u.name, True) then Just ("name", u.name ++ " is taken") else Nothing
+  , if S.elem '@' u.email then Nothing else Just ("email", "An address has an @")
+  , if S.length u.password < 8 then Just ("password", show (8 - S.length u.password) ++ " characters more") else Nothing
+  , if u.country == "" then Just ("country", "Choose one") else Nothing
+  , if u.region == "" then Just ("region", "Choose one") else Nothing
+  ]
+  where
+    u = m.user
+    catMaybes' xs = [x | Just x <- xs]
+
+viewForm :: Model -> Html Msg
+viewForm m = case m.signed of
+  Just (Right n) -> main_ [] [h1 [] [text "Sign up"], p [role "status"] [text ("Welcome, " ++ u.name ++ ". You are number " ++ show n ++ ".")]]
+  _ ->
+    main_ []
+      [ h1 [] [text "Sign up"]
+      , form [onSubmit SignUp', novalidate True]
+          [ typed "name" "Name" "text" u.name
+          , typed "email" "Email" "email" u.email
+          , typed "password" "Password" "password" u.password
+          , chosen "country" "Country" ["Argentina", "Uruguay"] u.country
+          , chosen "region" "Region" m.regions u.region
+          , button [type_ "submit"] [text "Sign up"]
+          , p [role "status"] [text (case m.signed of Just (Left why) -> why; _ -> if null (problems m) then "Ready" else show (length (problems m)) ++ " to go")]
+          ]
+      ]
+  where
+    u = m.user
+    typed field name kind now = row field name (input ([id_ field, type_ kind, value now, onInput (Wrote field), onBlur (Left' field)] ++ wrong field) [])
+    chosen field name options now = row field name (select ([id_ field, value now, onInput (Wrote field), onBlur (Left' field)] ++ wrong field) [option [value o] [text (if o == "" then "—" else o)] | o <- "" : options])
+    row field name control = div [class_ "field"] ([label [for_ field] [text name], control] ++ [span [id_ (field ++ "-wrong"), class_ "wrong"] [text why] | Just why <- [said field]])
+    said field = if elem field m.left then lookup field (problems m) else Nothing
+    wrong field = [a | isJust (said field), a <- [aria "invalid" "true", aria "describedby" (field ++ "-wrong")]]
+
+viewBoard :: Model -> Board -> Html Msg
+viewBoard m b =
+  main_ []
+    [ h1 [] [text "Board"]
+    , div [class_ "board"] [column n name | (n, name) <- zip [0 ..] ["To do", "Doing", "Done"]]
+    ]
+  where
+    column n name =
+      section [aria "label" name, class_ (if fmap fst m.over == Just n then "column over" else "column"), prevented "dragover", onPrevent "dragenter" (\_ -> Just (Over n Nothing)), onPrevent "drop" (\_ -> Just Drop)]
+        (h2 [] [text name] : [card n c | c <- b.cards, c.column == n])
+    card n c =
+      div
+        [ keyed (show c.id), attribute "draggable" "true"
+        , class_ (intercalate " " (["card"] ++ ["dragged" | m.dragged == Just c.id] ++ ["before" | m.over == Just (n, Just c.id)]))
+        , on "dragstart" (\_ -> Just (Drag c.id)), on "dragend" (\_ -> Just DragEnd)
+        , onStop "dragenter" (\_ -> Just (Over n (Just c.id)))
+        ]
+        [text c.title]

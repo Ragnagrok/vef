@@ -49,6 +49,9 @@ echo "ok   a program with Vef as a package"
 "$hago" build -i . apps/tasks/Server.hgo -o "$tmp/server"
 "$hago" build -i . tools/odd/Main.hgo -o "$tmp/odd"
 echo "ok   apps/tasks and its server"
+"$tmp/vef" web apps/shop -o "$tmp/pages/shop" -base /
+"$hago" build -i . apps/shop/Server.hgo -o "$tmp/shop"
+echo "ok   apps/shop and its server"
 # the same pages with TinyGo, if it is here
 tinygo=${TINYGO:-tinygo}
 if command -v "$tinygo" >/dev/null; then
@@ -75,6 +78,9 @@ if [ -d node_modules/playwright ]; then
   drive tools/app.mjs "$tmp/server" browser 0 "$tmp/pages/tasks"
   drive tools/app.mjs "$tmp/server" rendered 0 "$tmp/pages/tasks"
   drive tools/app.mjs "$tmp/server" live 0
+  drive tools/shop.mjs "$tmp/shop" browser 0 "$tmp/pages/shop"
+  drive tools/shop.mjs "$tmp/shop" rendered 0 "$tmp/pages/shop"
+  drive tools/shop.mjs "$tmp/shop" live 0
   drive tools/live.mjs "$tmp/odd"
   if [ -d "$tmp/tiny" ]; then
     echo "and the pages of TinyGo:"
