@@ -23,8 +23,11 @@ An error says the place, what is wrong, and often what to write instead. Believe
 - **A `String` is not a list.** Take it with `Data.String` (`import qualified Data.String as S`):
   `S.strip`, `S.toLower`, `S.isInfixOf`, `S.splitOn`, `S.length`. `++`, `==`, `show`, `words`, `lines`
   and `unwords` are in the Prelude. `unpack` and `pack` go to `[Char]` and back.
+- **Imports are few, as in Haskell:** `sortOn`, `sortBy`, `nub`, `partition` and `intercalate` are in
+  `Data.List`; `isJust`, `mapMaybe` and `catMaybes` in `Data.Maybe`; `when` and `unless` in
+  `Control.Monad`. An error for one that is missing says the import to write.
 - **What may not be there is a `Maybe`:** `head`, `last`, `(!!)`, `lookup`, `maximum` and `read`.
-  `fromMaybe`, `mapMaybe`, `catMaybes`, `find`, `sortOn`, `nub` and `partition` are in the Prelude too.
+  `fromMaybe` and `find` are in the Prelude too.
 - **A field is read with a dot,** `model.name`, and is not a function: `map (.name) people`. Fields of
   several records may have the same name. A record is changed with `model {name = "Ana"}`, and
   `model {name}` is `model {name = name}`.
@@ -174,6 +177,10 @@ viewOne n = div [] [h1 [] [text n.title], p [] [text (if n.pinned then "Pinned" 
 - `onSubmit` goes on the `form`; the button says `type_ "submit"`, and the others `type_ "button"`.
 - `link` is for the program's own addresses, which do not load the page again; `a` with `href` for the
   others. `goTo` is a link from `update`, and `goToInstead` one that the browser's button skips.
+- `Moved` comes for every change of address, those of `goToInstead` too, and before what the user does
+  next, so what is kept in the address can be read from it, as `search` is here.
+- `Vef.Http` has `get`, `post`, `delete` and `request` for any other method. A `BadStatus` has the body of the
+  answer, which may be JSON with the reason, or not: `decode` it, and say something when it is not.
 - `focus "id"` gives the focus to an element, once the page is as the new model says.
 - `onKeyDown` (a subscription) hears every key; `on "keydown"` (an attribute) those of an element.
   What to take of an event is in `Vef.Event`: `Vef.Event.key`.
@@ -211,4 +218,6 @@ addsANote = ioProperty $ do
     .&&. texts (role "heading") page === ["Bread"]
 ```
 
+`write` leaves a field with a text, `pick` chooses the option of a select, `press` is a key; `valueOf`,
+`isChecked`, `attributeOf "aria-invalid"`, `titleOf s`, `addressOf s` and `focusOf s` (an id) say how the page is.
 What is not found is an error that says what the page has. `asText page` is all its text.

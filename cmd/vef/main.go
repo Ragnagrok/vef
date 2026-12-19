@@ -215,7 +215,7 @@ func files(dir, out string) error {
 			return nil
 		}
 		ext := filepath.Ext(name)
-		if name[0] == '.' || ext == ".hgo" || ext == ".go" || name == "go.mod" || name == "go.sum" {
+		if name[0] == '.' || ext == ".hgo" || ext == ".go" || ext == ".md" || name == "go.mod" || name == "go.sum" {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, path)

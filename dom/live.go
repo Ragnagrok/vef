@@ -249,8 +249,11 @@ func (p *Page) Arrive() { p.say(func(m *message) { m.Arrive = true }) }
 
 // Focus goes after what is being painted.
 func (p *Page) Focus(id string) {
+	p.out.Lock()
+	p.focused = id
+	p.out.Unlock()
 	p.NextFrame(func() {
-		p.say(func(m *message) { m.Focus, p.focused = id, id })
+		p.say(func(m *message) { m.Focus = id })
 	})
 }
 

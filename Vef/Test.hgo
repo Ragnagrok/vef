@@ -16,13 +16,13 @@
 -- What is not there is a failure that says what there was: click s (button
 -- "Ad") says which buttons the page has.
 module Vef.Test
-  ( Screen, open, openWith, close
+  ( Screen, Html, open, openWith, close
     -- what is in it
   , Find, role, named, button, linkTo, field, checkbox, combobox, heading, listitem, alert, status, byId
   , shown, has, find', findAll, texts, textOf, valueOf, isChecked, attributeOf, asText
   , titleOf, addressOf, focusOf
     -- what is done
-  , click, write, choose, press, submit, back
+  , click, write, pick, press, submit, back
     -- who answers
   , answering, Answer, ok, answer, unreachable
   ) where
@@ -203,9 +203,9 @@ write s what text = do
   tell s f "change" target
   settle s
 
--- Chooses the option of a select that has this text.
-choose :: Screen -> Find -> String -> IO ()
-choose s what option = do
+-- Chooses the option of a select that has this text (choose is QuickCheck's).
+pick :: Screen -> Find -> String -> IO ()
+pick s what option = do
   html <- shown s
   let f = find' what html
       options = [(said o.element, fromMaybe (said o.element) (attr "value" o.element)) | o <- elements f.element, tagOf o.element == "option"]
