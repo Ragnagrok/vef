@@ -1,5 +1,4 @@
 -- A text field, and what is written in it reversed.
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

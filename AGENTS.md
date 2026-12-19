@@ -8,13 +8,13 @@ this does not say. Hago's own page, for what is not of the web, is
 ## The commands
 
 ```sh
-hago check Main.hgo      # types, in a tenth of a second, and every error at once
-hago test                # the properties of the files named SomethingTest.hgo
-hago fmt Main.hgo        # lays the code out
+hago verify              # after each change: lays out, checks and tests what is in this directory
+hago api Data.Time       # what a module exports, a line for each name; Data.Time.format says all of one
 go run github.com/Ragnagrok/vef/cmd/vef web . -base / -o out   # builds the page into out/
 ```
 
-An error says the place, what is wrong, and often what to write instead. Believe its hint.
+`verify` says the errors of every file at once, each with its place, what is wrong, and often what to write
+instead: believe its hint. Write the whole change and its tests, and then run it.
 
 ## What is not as in Haskell
 
@@ -24,7 +24,7 @@ An error says the place, what is wrong, and often what to write instead. Believe
 - **Imports are few, as in Haskell:** `sortOn`, `sortBy`, `nub`, `partition` and `intercalate` are in
   `Data.List`; `isJust`, `mapMaybe` and `catMaybes` in `Data.Maybe`; `when` and `unless` in
   `Control.Monad`. An error for one that is missing says the import to write.
-- **What may not be there is a `Maybe`:** `head`, `last`, `(!!)`, `lookup`, `maximum` and `read`.
+- **What may not be there is a `Maybe`:** `head`, `last`, `(!!)`, `lookup`, `maximum` and `read`; `readMaybe` is in `Text.Read`.
   `fromMaybe` and `find` are in the Prelude too.
 - **A field is read with a dot,** `model.name`, and is not a function: `map (.name) people`. Fields of
   several records may have the same name. A record is changed with `model {name = "Ana"}`, and
@@ -33,7 +33,8 @@ An error says the place, what is wrong, and often what to write instead. Believe
 - **Everything is computed where it is bound,** but for what has the type `Lazy a`, as the tail of a
   list. There is nothing to add for it, but `fromMaybe (error "none") x` fails always, since an argument
   is computed before the call: write the `case`.
-- `div`, `span` and `for_` are in the Prelude too: a page says `import Prelude hiding (div, for_, span)`.
+- **A name is the nearest thing that has it:** the module's own, then what an import lists, then the program's
+  modules, then the library's, then the Prelude's. So `div` and `span` are those of `Vef.Html` where it is imported.
 - No `Data.Text`, no `mtl` to install: what there is, is in the library, with Hago.
 - No `forall` inside a type. No type families. No Template Haskell.
 
@@ -47,7 +48,6 @@ module Main where
 
 import Data.Json (FromJson, ToJson)
 import qualified Data.String as S
-import Prelude hiding (div, for_, span)
 import Vef
 import Vef.Html
 import Vef.Http (Error (..), getJson, postJson)

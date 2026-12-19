@@ -1,5 +1,4 @@
 -- File upload with the <input type="file"> node.
-import Prelude hiding (div)
 import Vef
 import Vef.Event (files)
 import Vef.File (File)

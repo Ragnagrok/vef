@@ -1,6 +1,5 @@
 -- Press a button to send a GET request for random quotes.
 import Data.Json
-import Prelude hiding (div)
 import System.Random
 import Vef
 import Vef.Html

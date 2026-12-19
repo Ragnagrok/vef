@@ -1,5 +1,4 @@
 -- Press buttons to increment and decrement a counter.
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

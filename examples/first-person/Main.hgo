@@ -1,5 +1,4 @@
 -- Walk around a wooden crate with the arrow keys, and jump with the space bar.
-import Prelude hiding (div)
 import Vef
 import Vef.Event (key)
 import Vef.Html (Html, div, height, p, style, text, width)

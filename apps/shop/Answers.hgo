@@ -6,7 +6,6 @@ import Api
 import Control.Concurrent
 import qualified Data.String as S
 import Network.HTTP.Call
-import Prelude hiding (find)
 import System.Timeout (timeout)
 
 data State = State {orders :: [Order], cards :: [Card], names :: [String], version :: Int, changed :: MVar ()}

@@ -8,7 +8,6 @@ module Page (program) where
 
 import Api
 import Data.Json (FromJson, ToJson)
-import Prelude hiding (div)
 import Route
 import Vef
 import Vef.Html

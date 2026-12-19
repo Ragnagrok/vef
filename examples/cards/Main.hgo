@@ -1,6 +1,5 @@
 -- Press a button to draw a random card.
 import Data.Maybe (fromMaybe)
-import Prelude hiding (div)
 import System.Random
 import Vef
 import Vef.Html

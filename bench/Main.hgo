@@ -2,7 +2,6 @@
 -- check.sh drives it in a browser with ten thousand rows.
 import Data.Vector (Vector, fromList, (!?))
 import Data.Maybe (fromMaybe)
-import Prelude hiding (div, span)
 import Vef
 import Vef.Html
 

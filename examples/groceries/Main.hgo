@@ -1,5 +1,4 @@
 -- Show a list of items.
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

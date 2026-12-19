@@ -1,5 +1,4 @@
 -- Input a user name and password. Make sure the password matches.
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

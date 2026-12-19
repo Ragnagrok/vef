@@ -1,5 +1,4 @@
 -- Press a button to generate a random number between 1 and 6.
-import Prelude hiding (div)
 import System.Random
 import Vef
 import Vef.Html

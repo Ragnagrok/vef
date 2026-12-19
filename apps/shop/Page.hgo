@@ -11,7 +11,6 @@ import Data.Json (FromJson, ToJson)
 import Data.List (intercalate)
 import Data.Maybe (isJust)
 import qualified Data.String as S
-import Prelude hiding (div, find, for_, span)
 import Vef
 import Vef.Html
 import Vef.Http (Error (..), Server, askTo)

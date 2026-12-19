@@ -27,7 +27,6 @@ module Vef.Test
   , answering, Answer, ok, answer, unreachable
   ) where
 
-import Prelude hiding (div, span)
 import Data.Json (Json, ToJson, encode, object, (.=))
 import Control.Monad (when)
 import Data.List (intercalate, nub)

@@ -1,6 +1,5 @@
 -- A page with what HTML reads in another way than it was written, for
 -- tools/live.mjs: served by Vef.Server's live.
-import Prelude hiding (div, span)
 import Network.HTTP.Server (address, defaultSettings, listen, serveOn)
 import Vef
 import Vef.Event (key)

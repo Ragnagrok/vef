@@ -11,7 +11,6 @@ compiled to WebAssembly, or in their server. Elm's twenty-seven examples, writte
 to their code at [hago.ragnagrok.com](https://hago.ragnagrok.com/en/vef).
 
 ```haskell
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

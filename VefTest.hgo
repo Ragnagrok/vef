@@ -6,7 +6,6 @@ module VefTest
   , forABrowserToGoOn, textsAreApart
   ) where
 
-import Prelude hiding (div)
 import Data.List (nub)
 import qualified Data.String as S
 import Test.QuickCheck

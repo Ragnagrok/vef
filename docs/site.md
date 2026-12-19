@@ -12,7 +12,6 @@ twenty-seven, written in Hago: each runs next to its code.
 A counter, whole:
 
 ```haskell
-import Prelude hiding (div)
 import Vef
 import Vef.Html
 

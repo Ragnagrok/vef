@@ -11,7 +11,7 @@
 -- An element takes its attributes and what is inside it. The names are HTML's,
 -- with a _ at the end where Hago or its Prelude need them (class_, type_,
 -- for_, id_, main_, min_, max_), but for div and span, which are too much used
--- here: a program that uses them says import Prelude hiding (div, span).
+-- here: where this module is imported, they are these and not the Prelude's.
 --
 -- What is not here is made with node and attribute, and events with on.
 module Vef.Html
@@ -32,7 +32,6 @@ module Vef.Html
   , onMouseEnter, onMouseLeave, onMouseDown, onMouseUp, on, onPrevent, prevented, onStop
   ) where
 
-import Prelude hiding (div, span)
 import Vef.Event (Event)
 import qualified Vef.Event as Event
 import Vef.Number (shown)

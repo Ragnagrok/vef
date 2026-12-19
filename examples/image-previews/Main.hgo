@@ -1,5 +1,4 @@
 -- Image upload with a drag and drop zone. See image previews!
-import Prelude hiding (div)
 import Vef
 import Vef.Event (files)
 import Vef.File (File, choose, toUrl)
