@@ -2,7 +2,10 @@
 
 package dom
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // Value is, where there is no browser, what a JSON text says: a test makes
 // events of it.
@@ -56,38 +59,17 @@ func ReadText(f JSFile) (string, error) { return f.text, nil }
 
 func needsBrowser() { panic("this needs a browser: build the program with vef web or vef serve") }
 
-type Off struct{}
-
-func (Off) Stop() {}
-
 type Response struct {
 	Status Int
 	Body   string
 }
 
-func ReadURL(JSFile) (string, error)                { needsBrowser(); return "", nil }
-func Choose(string, bool) Files                     { needsBrowser(); return nil }
-func Root() Node                                    { needsBrowser(); return 0 }
-func Flush()                                        {}
-func Real(Node) Value                               { needsBrowser(); return Value{} }
-func Listen(Node, string, func(Value, []Int, bool)) { needsBrowser() }
-func Prevent(Value)                                 {}
-func NextFrame(func())                              { needsBrowser() }
-func On(string, string, func(Value)) Off            { needsBrowser(); return Off{} }
-func Every(float64, func(Value)) Off                { needsBrowser(); return Off{} }
-func Deltas(func(Value)) Off                        { needsBrowser(); return Off{} }
-func Frames(func(Value)) Off                        { needsBrowser(); return Off{} }
-func Width() float64                                { needsBrowser(); return 0 }
-func Height() float64                               { needsBrowser(); return 0 }
-func Failed(string)                                 {}
-func Fetch(string, string, string, string) (Response, error) {
+func ReadURL(JSFile) (string, error) { needsBrowser(); return "", nil }
+func Choose(string, bool) Files      { needsBrowser(); return nil }
+func Prevent(Value)                  {}
+func Width() float64                 { needsBrowser(); return 0 }
+func Height() float64                { needsBrowser(); return 0 }
+func Fetch(context.Context, string, string, string, string) (Response, error) {
 	needsBrowser()
 	return Response{}, nil
 }
-
-func Here() string          { needsBrowser(); return "" }
-func Moves(func(Value)) Off { needsBrowser(); return Off{} }
-func Move(string, bool)     { needsBrowser() }
-func Back()                 { needsBrowser() }
-func Arrive()               {}
-func SetTitle(string)       {}

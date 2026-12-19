@@ -20,7 +20,7 @@ var base string
 var arriving bool
 
 // Here is the address, from the program's first, which is "/".
-func Here() string {
+func (p *Page) Here() string {
 	if base == "" {
 		if document.Call("querySelector", "base[href]").IsNull() {
 			tag := document.Call("createElement", "base")
@@ -65,8 +65,8 @@ func follow() {
 
 // Move goes to an address, from the program's first: instead of the one there
 // is, or after it.
-func Move(to string, instead bool) {
-	Here()
+func (p *Page) Move(to string, instead bool) {
+	here.Here()
 	move(base+to[1:], instead)
 }
 
@@ -79,20 +79,20 @@ func move(to string, instead bool) {
 	}
 	arriving = !instead
 	if told != nil {
-		told(js.ValueOf(Here()))
+		told(js.ValueOf(here.Here()))
 	}
 }
 
-func Back() { window.Get("history").Call("back") }
+func (p *Page) Back() { window.Get("history").Call("back") }
 
 // told is who hears of another address, by a link or by Move; of one the
 // browser goes to by itself, it hears popstate.
 var told func(Value)
 
 // Moves gives f each address after the first.
-func Moves(f func(Value)) Off {
+func (p *Page) Moves(f func(Value)) Off {
 	told = f
-	back := On("window", "popstate", func(Value) { f(js.ValueOf(Here())) })
+	back := p.On("window", "popstate", func(Value) { f(js.ValueOf(here.Here())) })
 	return Off{func() {
 		told = nil
 		back.Stop()
@@ -100,7 +100,7 @@ func Moves(f func(Value)) Off {
 }
 
 // Arrive goes to where in the page the address says, once it is shown.
-func Arrive() {
+func (p *Page) Arrive() {
 	if !arriving {
 		return
 	}
@@ -116,7 +116,7 @@ func Arrive() {
 	window.Call("scrollTo", 0, 0)
 }
 
-func SetTitle(title string) {
+func (p *Page) SetTitle(title string) {
 	if document.Get("title").String() != title {
 		document.Set("title", title)
 	}

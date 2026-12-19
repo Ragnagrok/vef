@@ -15,6 +15,8 @@ import (
 // one where the program is shown.
 type Node int32
 
+const Top Node = 0
+
 const (
 	opText int32 = iota
 	opElement
@@ -34,26 +36,32 @@ const (
 	opName
 )
 
-var (
+// Page is one that a program shows: the browser's, where the program is too
+// (browser.go), or one of a server's, whose browser is somewhere else
+// (live.go). What either can do besides is in its own file.
+type Page struct {
 	ops   []int32
 	text  strings.Builder
-	nodes Node = 1
+	nodes Node
 	// the names of elements, attributes and styles: the browser is told each once
-	names = map[string]int32{}
-)
+	names map[string]int32
+	place
+}
 
-func newNode() Node {
-	n := nodes
-	nodes++
+func newPage() *Page { return &Page{nodes: 1, names: map[string]int32{}} }
+
+func (p *Page) newNode() Node {
+	n := p.nodes
+	p.nodes++
 	return n
 }
 
 // put writes the text down, and gives its length as JavaScript counts it.
-func put(s string) int32 {
+func (p *Page) put(s string) int32 {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
-	text.WriteString(s)
+	p.text.WriteString(s)
 	n := int32(len(s))
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
@@ -67,72 +75,72 @@ func put(s string) int32 {
 	return n
 }
 
-func name(s string) int32 {
-	i, ok := names[s]
+func (p *Page) name(s string) int32 {
+	i, ok := p.names[s]
 	if !ok {
-		i = int32(len(names))
-		names[s] = i
-		ops = append(ops, opName, put(s))
+		i = int32(len(p.names))
+		p.names[s] = i
+		p.ops = append(p.ops, opName, p.put(s))
 	}
 	return i
 }
 
-func Text(s string) Node {
-	n := newNode()
-	ops = append(ops, opText, int32(n), put(s))
+func (p *Page) Text(s string) Node {
+	n := p.newNode()
+	p.ops = append(p.ops, opText, int32(n), p.put(s))
 	return n
 }
 
-func Element(svg bool, tag string) Node {
-	t, n, space := name(tag), newNode(), int32(0)
+func (p *Page) Element(svg bool, tag string) Node {
+	t, n, space := p.name(tag), p.newNode(), int32(0)
 	if svg {
 		space = 1
 	}
-	ops = append(ops, opElement, int32(n), t, space)
+	p.ops = append(p.ops, opElement, int32(n), t, space)
 	return n
 }
 
-func SetAttribute(n Node, k, v string) {
+func (p *Page) SetAttribute(n Node, k, v string) {
 	if k != "" {
-		i := name(k)
-		ops = append(ops, opSetAttribute, int32(n), i, put(v))
+		i := p.name(k)
+		p.ops = append(p.ops, opSetAttribute, int32(n), i, p.put(v))
 	}
 }
 
-func RemoveAttribute(n Node, k string) {
-	i := name(k)
-	ops = append(ops, opRemoveAttribute, int32(n), i)
+func (p *Page) RemoveAttribute(n Node, k string) {
+	i := p.name(k)
+	p.ops = append(p.ops, opRemoveAttribute, int32(n), i)
 }
 
-func SetStyle(n Node, k, v string) {
-	i := name(k)
-	ops = append(ops, opSetStyle, int32(n), i, put(v))
+func (p *Page) SetStyle(n Node, k, v string) {
+	i := p.name(k)
+	p.ops = append(p.ops, opSetStyle, int32(n), i, p.put(v))
 }
 
-func RemoveStyle(n Node, k string) {
-	i := name(k)
-	ops = append(ops, opRemoveStyle, int32(n), i)
+func (p *Page) RemoveStyle(n Node, k string) {
+	i := p.name(k)
+	p.ops = append(p.ops, opRemoveStyle, int32(n), i)
 }
 
-func SetValue(n Node, s string) { ops = append(ops, opSetValue, int32(n), put(s)) }
-func SetText(n Node, s string)  { ops = append(ops, opSetText, int32(n), put(s)) }
+func (p *Page) SetValue(n Node, s string) { p.ops = append(p.ops, opSetValue, int32(n), p.put(s)) }
+func (p *Page) SetText(n Node, s string)  { p.ops = append(p.ops, opSetText, int32(n), p.put(s)) }
 
-func SetChecked(n Node, on bool) {
+func (p *Page) SetChecked(n Node, on bool) {
 	v := int32(0)
 	if on {
 		v = 1
 	}
-	ops = append(ops, opSetChecked, int32(n), v)
+	p.ops = append(p.ops, opSetChecked, int32(n), v)
 }
 
-func Append(n, child Node)      { ops = append(ops, opAppend, int32(n), int32(child)) }
-func Keep(n Node, count Int)    { ops = append(ops, opKeep, int32(n), int32(count)) }
-func Replace(n, with Node)      { ops = append(ops, opReplace, int32(n), int32(with)) }
-func removeChild(n Node, i Int) { ops = append(ops, opRemoveChild, int32(n), int32(i)) }
+func (p *Page) Append(n, child Node)      { p.ops = append(p.ops, opAppend, int32(n), int32(child)) }
+func (p *Page) Keep(n Node, count Int)    { p.ops = append(p.ops, opKeep, int32(n), int32(count)) }
+func (p *Page) Replace(n, with Node)      { p.ops = append(p.ops, opReplace, int32(n), int32(with)) }
+func (p *Page) removeChild(n Node, i Int) { p.ops = append(p.ops, opRemoveChild, int32(n), int32(i)) }
 
-func Child(n Node, i Int) Node {
-	c := newNode()
-	ops = append(ops, opChild, int32(c), int32(n), int32(i))
+func (p *Page) Child(n Node, i Int) Node {
+	c := p.newNode()
+	p.ops = append(p.ops, opChild, int32(c), int32(n), int32(i))
 	return c
 }
 
@@ -140,8 +148,8 @@ func Child(n Node, i Int) Node {
 // were. was says which child each one is now, or -1 for a new one. Those that
 // are already in order stay, as many as can be, since moving an element stops
 // its animation and takes the focus from a field.
-func Arrange(n Node, i, count Int, was []Int, children []Node) {
-	after := Child(n, i+count) // or nothing, at the end
+func (p *Page) Arrange(n Node, i, count Int, was []Int, children []Node) {
+	after := p.Child(n, i+count) // or nothing, at the end
 	kept := make([]bool, count)
 	for _, w := range was {
 		if w >= 0 {
@@ -150,13 +158,13 @@ func Arrange(n Node, i, count Int, was []Int, children []Node) {
 	}
 	for k := count - 1; k >= 0; k-- {
 		if !kept[k] {
-			removeChild(n, i+k)
+			p.removeChild(n, i+k)
 		}
 	}
 	stays := stay(was)
 	for k := len(children) - 1; k >= 0; k-- {
 		if !stays[k] {
-			ops = append(ops, opInsert, int32(n), int32(children[k]), int32(after))
+			p.ops = append(p.ops, opInsert, int32(n), int32(children[k]), int32(after))
 		}
 		after = children[k]
 	}

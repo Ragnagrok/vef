@@ -150,6 +150,30 @@ out, `hago diff --calls v1.2.0` says which calls would fail in a page that someo
 [`apps/tasks`](https://github.com/Ragnagrok/vef/tree/main/apps/tasks) is a list of tasks kept by
 its server: the page, which has several addresses, the server, and the module they share.
 
+## Made by its server
+
+A page can come already made. `rendered`, of `Vef.Server`, runs the program where the request asks
+for it, waits for the commands it starts with, and sends the page as HTML with its model; the
+browser goes on from there, with the same elements:
+
+```haskell
+program :: Server -> Pages Model Msg
+
+main = pages (resuming (program ownServer))                  -- the page
+
+rendered "/" (directory "web") (\r -> program (serverFor calls r))      -- its server
+```
+
+`Server` is whom the program asks: `askTo server api.add model.typed` is a call through the network
+in the browser, and in the server a function, with the same types and the same permissions.
+
+`live`, in place of `rendered`, has the program go on in the server. The browser gets the page and
+2 KB of JavaScript, which tells the server what happens and makes the changes that come back. It is
+for a page with much to ask the server and little that has to move at once: each event goes through
+the network, and an open page takes some 100 KB of the server's memory.
+
+This part is an experiment, and may change.
+
 ## What there is
 
 | Module | |
@@ -157,6 +181,7 @@ its server: the page, which has several addresses, the server, and the module th
 | `Vef` | `page`, `pageWith`, `pages`, commands and subscriptions |
 | `Vef.Html`, `Vef.Svg` | the elements, their attributes and their events |
 | `Vef.Event`, `Vef.File` | what an event says, and the files a user gives |
+| `Vef.Server` | a page made by its server, or that runs there |
 | `Vef.Http` | a server asked for text or JSON, read with `deriving (FromJson)`, and `ask` for a call of its own |
 | `Vef.WebGL`, `Vef.Vector` | triangles, shaders and textures, and the matrices that move them |
 | `Vef.Playground` | pictures, animations and games with nothing to know of web pages |

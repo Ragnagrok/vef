@@ -1,25 +1,39 @@
--- The server of the tasks: it answers the calls of Api, and gives the page,
--- which vef web has built into a directory.
+-- The server of the tasks: it answers the calls of Api, and gives the page, in
+-- one of three ways: for the browser to run it, which vef web has built; the
+-- same, with the page already made here; or running it here.
 --
 --   go run ./cmd/vef web apps/tasks -base /
---   hago run apps/tasks/Server.hgo apps/tasks/web 8080
+--   hago run -i . apps/tasks/Server.hgo rendered 8080
 import Api
 import Control.Concurrent
 import Network.HTTP.Call
 import Network.HTTP.Server
+import Page
 import System.Environment (getArgs)
+import Vef.Server
 
 main :: IO ()
 main = getArgs >>= \case
-  [page, port] -> do
-     box <- newMVar []
-     -- port 0 is any that is free, as check.sh asks
-     listen ("localhost:" ++ port) >>= \case
-       Left why -> putStrLn why
-       Right l -> do
-         putStrLn ("serving on http://" ++ address l)
-         serveOn defaultSettings l (files "/" (orPage "index.html" (directory page)) : callRoutes (\_ -> pure (Just ())) (answers' box))
-  _ -> putStrLn "usage: hago run Server.hgo PAGE-DIRECTORY PORT"
+  [how, port] -> serving how port "apps/tasks/web"
+  [how, port, built] -> serving how port built
+  _ -> putStrLn "usage: hago run -i . apps/tasks/Server.hgo (browser|rendered|live) PORT [WEB-DIRECTORY]"
+
+serving :: String -> String -> FilePath -> IO ()
+serving how port built = do
+  box <- newMVar []
+  let calls = callRoutes (\_ -> pure (Just ())) (answers' box)
+      page r = program (serverFor calls r)
+  shown <- case how of
+    "browser" -> pure [files "/" (orPage "index.html" (directory built))]
+    "rendered" -> rendered "/" (directory built) page
+    "live" -> live "/" blank page
+    _ -> error "browser, rendered or live"
+  -- port 0 is any that is free, as check.sh asks
+  listen ("localhost:" ++ port) >>= \case
+    Left why -> putStrLn why
+    Right l -> do
+      putStrLn ("serving on http://" ++ address l)
+      serveOn defaultSettings l (shown ++ calls)
 
 -- Every call has its answer, or this does not compile.
 answers' :: MVar [Task] -> Api (Answer ())

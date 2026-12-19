@@ -11,7 +11,7 @@
 // With -tinygo, either builds the page with TinyGo, which makes it a sixth of
 // the size, and takes some seconds more: TINYGO is the command, tinygo on the
 // PATH if it is not set. Its int has 32 bits there, so hago is asked for Go
-// whose Int is int64 (HAGO_INT=64).
+// whose Int is int64 (HAGO_GO=tinygo).
 //
 // DIR has the program, Main.hgo, with the modules it imports and the files the
 // page asks for (images, data), which are copied next to it. If there is an
@@ -117,7 +117,7 @@ func web(dir, out string) error {
 	// GOOS also for hago: the Go of a program with threads is another for a browser
 	hagoEnv := []string{"GOOS=js"}
 	if tiny {
-		hagoEnv = append(hagoEnv, "HAGO_INT=64")
+		hagoEnv = append(hagoEnv, "HAGO_GO=tinygo")
 	}
 	if err := run("", hagoEnv, hago, append(compile, program, "-o", main)...); err != nil {
 		return err
@@ -142,9 +142,6 @@ func web(dir, out string) error {
 		c := exec.Command(tinygo, "build", "-target=wasm", "-no-debug", "-opt=2", "-stack-size=1MB", "-o", filepath.Join(out, "page.wasm"), "main.go")
 		c.Dir = build
 		if said, err := c.CombinedOutput(); err != nil {
-			if strings.Contains(string(said), "ProfLabel") {
-				return errors.New("this page stops threads (with timeout, race, withAsync or cancel), which needs something of Go that TinyGo does not have: build it without -tinygo")
-			}
 			os.Stderr.Write(said)
 			return err
 		}

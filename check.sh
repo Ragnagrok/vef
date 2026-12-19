@@ -17,7 +17,7 @@ else
   hago=hago
 fi
 export HAGO=$hago
-"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo bench/*.hgo apps/*/*.hgo
+"$hago" fmt --check *.hgo Vef/*.hgo examples/*/*.hgo bench/*.hgo apps/*/*.hgo tools/odd/*.hgo
 test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 go vet ./...
 go test ./dom
@@ -45,7 +45,8 @@ cp examples/buttons/Main.hgo "$tmp/own/"
 echo "ok   a program with Vef as a package"
 # a page and its server, which share the calls of apps/tasks/Api.hgo
 "$tmp/vef" web apps/tasks -o "$tmp/pages/tasks" -base /
-"$hago" build apps/tasks/Server.hgo -o "$tmp/server"
+"$hago" build -i . apps/tasks/Server.hgo -o "$tmp/server"
+"$hago" build -i . tools/odd/Main.hgo -o "$tmp/odd"
 echo "ok   apps/tasks and its server"
 # the same pages with TinyGo, if it is here
 tinygo=${TINYGO:-tinygo}
@@ -57,18 +58,26 @@ if command -v "$tinygo" >/dev/null; then
 fi
 if [ -d node_modules/playwright ]; then
   node tools/browser.mjs "$tmp/pages"
-  app() {
-    "$tmp/server" "$1" 0 >"$tmp/server.log" &
+  # a test, and the server it is of
+  drive() {
+    test=$1
+    shift
+    "$@" >"$tmp/server.log" &
     server=$!
     trap 'kill $server 2>/dev/null; rm -rf "$tmp"' EXIT
     for _ in $(seq 100); do grep -q serving "$tmp/server.log" && break; sleep 0.1; done
-    node tools/app.mjs "$(sed -n 's/^serving on //p' "$tmp/server.log")"
+    node "$test" "$(sed -n 's/^serving on //p' "$tmp/server.log")"
     kill "$server"
   }
-  app "$tmp/pages/tasks"
+  # run by the browser, from nothing and from what the server made, and by the
+  # server: the same page, and the same test
+  drive tools/app.mjs "$tmp/server" browser 0 "$tmp/pages/tasks"
+  drive tools/app.mjs "$tmp/server" rendered 0 "$tmp/pages/tasks"
+  drive tools/app.mjs "$tmp/server" live 0
+  drive tools/live.mjs "$tmp/odd"
   if [ -d "$tmp/tiny" ]; then
     echo "and the pages of TinyGo:"
     node tools/browser.mjs "$tmp/tiny"
-    app "$tmp/tiny/tasks"
+    drive tools/app.mjs "$tmp/server" rendered 0 "$tmp/tiny/tasks"
   fi
 fi

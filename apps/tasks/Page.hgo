@@ -1,0 +1,115 @@
+-- A list of tasks kept by a server, which the page asks with the calls of
+-- Api: the types of what they take and give are the server's, and a call
+-- that does not exist does not compile. The list, what of it is seen and each
+-- task have an address of their own (Route).
+--
+-- Main runs it in the browser, and Server can also make it, or run it there.
+module Page (program) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Prelude hiding (div)
+import Route
+import Vef
+import Vef.Html
+import Vef.Http (Error (..), Server, askTo)
+import Vef.Url (Url)
+
+program :: Server -> Pages Model Msg
+program server = Pages {start = start server, update = update server, subscriptions = \_ -> [], title, view, moved = Moved . from}
+
+data Model = Model
+  { route   :: Maybe Route -- Nothing at an address that is none of its
+  , tasks   :: Maybe [Task]
+  , typed   :: String
+  , problem :: String
+  }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Moved (Maybe Route)
+  | Typed String
+  | Add
+  | Toggle Int
+  | Clear
+  | Got (Either Error [Task])
+  | Added (Either Error (Either String [Task]))
+
+start :: Server -> Url -> (Model, [Cmd Msg])
+start server url = (Model {route = from url, tasks = Nothing, typed = "", problem = ""}, [perform (Got <$> askTo server api.tasks ())])
+
+update :: Server -> Msg -> Model -> (Model, [Cmd Msg])
+update server msg model = case msg of
+  Moved route -> (model {route, problem = ""}, [])
+  Typed s -> (model {typed = s}, [])
+  Add -> (model, [perform (Added <$> askTo server api.add model.typed)])
+  Toggle n -> (model, [perform (Got <$> askTo server api.toggle n)])
+  Clear -> (model, [perform (Got <$> askTo server api.clear ())])
+  Got (Right ts) -> (model {tasks = Just ts, problem = ""}, [])
+  Added (Right (Right ts)) -> (model {tasks = Just ts, typed = "", problem = ""}, [])
+  Added (Right (Left why)) -> (model {problem = why}, [])
+  Got (Left e) -> (model {problem = failed e}, [])
+  Added (Left e) -> (model {problem = failed e}, [])
+
+failed :: Error -> String
+failed = \case
+  NoAnswer _ -> "the server does not answer"
+  BadStatus n _ -> "the server refused it (" ++ show n ++ ")"
+  BadBody _ -> "the server answered something else"
+
+title :: Model -> String
+title model = case model.route of
+  Just (Tasks Every) -> "Tasks"
+  Just (Tasks which) -> name which ++ " tasks"
+  Just (One n) -> maybe "Task" (.title) (task n model)
+  Nothing -> "Nothing here"
+
+task :: Int -> Model -> Maybe Task
+task n model = find (\t -> t.id == n) (fromMaybe [] model.tasks)
+
+view :: Model -> Html Msg
+view model =
+  div []
+    [ nav [style "display" "flex", style "gap" "1em"] [link (to (Tasks w)) (here (model.route == Just (Tasks w))) [text (name w)] | w <- [Every, Open, Done]]
+    , p [class_ "problem", role "status"] [text model.problem]
+    , case (model.route, model.tasks) of
+        (Nothing, _) -> p [] [text "There is nothing at this address."]
+        (_, Nothing) -> p [] [text "…"]
+        (Just (Tasks which), Just ts) -> viewTasks which model ts
+        (Just (One n), Just _) -> maybe (p [] [text "There is no such task."]) viewTask (task n model)
+    ]
+  where
+    here on = [aria "current" "page" | on]
+
+viewTasks :: Which -> Model -> [Task] -> Html Msg
+viewTasks which model ts =
+  main_ []
+    [ h1 [] [text (if which == Every then "Tasks" else name which ++ " tasks")]
+    , form [onSubmit Add]
+        [ input [placeholder "What is next?", aria "label" "What is next?", value model.typed, onInput Typed] []
+        , button [type_ "submit"] [text "Add"]
+        ]
+    , ul [] [li [keyed (show t.id)] [tick t, text " ", link (to (One t.id)) [] [text t.title]] | t <- ts, seen t]
+    , button [onClick Clear] [text "Clear the done ones"]
+    ]
+  where
+    seen t = case which of
+      Every -> True
+      Open -> not t.done
+      Done -> t.done
+
+viewTask :: Task -> Html Msg
+viewTask t =
+  main_ []
+    [ h1 [] [text t.title]
+    , label [] [tick t, text (if t.done then " done" else " to do")]
+    ]
+
+tick :: Task -> Html Msg
+tick t = input [type_ "checkbox", aria "label" ("Done: " ++ t.title), checked t.done, onClick (Toggle t.id)] []
+
+name :: Which -> String
+name = \case
+  Every -> "All"
+  Open -> "Open"
+  Done -> "Done"

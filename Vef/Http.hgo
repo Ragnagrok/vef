@@ -4,6 +4,10 @@
 --
 --   perform (GotText <$> get "book.txt")
 --
+-- They wait as long as it takes, and timeout (System.Timeout) stops asking:
+--
+--   perform (GotText <$> timeout 5000000 (get "book.txt"))
+--
 -- A browser only lets a page read what its own server has, and what others say
 -- that any page may.
 --
@@ -11,8 +15,14 @@
 -- (Network.HTTP.Call), to the server the page came from:
 --
 --   Add -> (model, [perform (Added <$> ask calls.add model.typed)])
-module Vef.Http (Error (..), get, getJson, post, postJson, ask) where
+--
+-- A page that a server can also make (Vef.Server) is given whom to ask, since
+-- there it is the server itself: askTo server calls.add model.typed, where in a
+-- browser server is ownServer.
+module Vef.Http (Error (..), get, getJson, post, postJson, ask, askTo, Server (..), ownServer) where
 
+import Control.Concurrent (yield)
+import Control.Concurrent.Context (Context, currentContext)
 import Data.Json (FromJson, ToJson, decode, encode)
 import Network.HTTP.Call (Call, callPath)
 
@@ -40,14 +50,27 @@ postJson url x = (>>= read') <$> post url "application/json" (encode x)
 -- gives. A call the server refuses is a BadStatus: 401 without a user, 403
 -- for one it does not let.
 ask :: (ToJson a, FromJson b) => Call a b -> a -> IO (Either Error b)
-ask c x = postJson (callPath c) x
+ask = askTo ownServer
+
+askTo :: (ToJson a, FromJson b) => Server -> Call a b -> a -> IO (Either Error b)
+askTo (Server asked) c x = (>>= read') <$> asked (callPath c) (encode x)
+
+-- Who answers calls: given the path and what is sent, both as they travel.
+newtype Server = Server (String -> String -> IO (Either Error String))
+
+-- The one the page came from.
+ownServer :: Server
+ownServer = Server (\path body -> post path "application/json" body)
 
 read' :: FromJson a => String -> Either Error a
 read' body = either (Left . BadBody) Right (decode body)
 
 send :: String -> String -> String -> String -> IO (Either Error String)
 send method url contentType body = do
-  answer <- goFetch method url contentType body
+  context <- currentContext
+  answer <- goFetch context method url contentType body
+  -- if it is because this thread is cancelled, it stops here
+  yield
   pure $ case answer of
     Left why -> Left (NoAnswer why)
     Right r
@@ -55,6 +78,6 @@ send method url contentType body = do
       | otherwise -> Left (BadStatus (goStatus r) (goBody r))
 
 foreign import go type "github.com/Ragnagrok/vef/dom.Response" Response
-foreign import go "github.com/Ragnagrok/vef/dom.Fetch" goFetch :: String -> String -> String -> String -> IO (Either String Response)
+foreign import go "github.com/Ragnagrok/vef/dom.Fetch" goFetch :: Context -> String -> String -> String -> String -> IO (Either String Response)
 foreign import go ".Status" goStatus :: Response -> Int
 foreign import go ".Body" goBody :: Response -> String

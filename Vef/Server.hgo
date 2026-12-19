@@ -1,0 +1,147 @@
+-- A page that a server makes, with the program that a browser would run, in one
+-- of two ways. Both answer with the page as HTML, already as it is once the
+-- commands it starts with have ended, so it is seen at once, and by who does
+-- not run programs, as a search engine.
+--
+-- rendered is for a program that goes on in the browser (pages, and resuming),
+-- from what it was here: its model goes in the page.
+--
+-- live is for one that goes on here: the browser has a small script, which
+-- tells what happens in the page and makes the changes that come back. There is
+-- nothing to ask a server for, since the program is in it, and a page weighs
+-- some kilobytes; but it takes memory here while it is open, each event goes
+-- through the network and comes back, and without it nothing moves.
+--
+--   program :: Server -> Pages Model Msg
+--
+--   pages (resuming (program ownServer))                                    -- in the browser
+--   rendered "/" (directory "web") (\r -> program (serverFor calls r))      -- and here
+--   live "/" blank (\r -> program (serverFor calls r))                      -- or only here
+--
+-- This is an experiment, and may change.
+module Vef.Server (rendered, live, blank, serverFor) where
+
+import Control.Concurrent
+import Control.Concurrent.Context (Context, currentContext)
+import Control.Exception (bracket_, finally, onException)
+import Control.Monad
+import Data.Json (ToJson, encode)
+import qualified Data.Map as Map
+import qualified Data.String as S
+import Network.HTTP.Server
+import Vef (Pages (..), pagesAt)
+import Vef.Http (Error (..), Server (..))
+import Vef.Program (Page, Shown (..), goLock, goUnlock, run)
+import Vef.Tree (Html, toPage, withPrevented)
+
+-- The routes of a program that goes on in the browser: the files that vef web
+-- made, and at every other address below this one, the page as the program
+-- starts there. Its title and what the page is are put in its index.html.
+--
+-- A command is waited for half a second; if one takes more, the page goes as it
+-- is, and the browser starts from nothing.
+rendered :: ToJson model => String -> Files -> (Request -> Pages model msg) -> IO [Route]
+rendered base fs program = do
+  document <- (.body) <$> answer [files "/" fs] (request "GET" "/index.html")
+  pure [route ("GET " ++ base ++ "{path...}") (\r -> if isFile r then pure (file fs (pathValue "path" r)) else page document r)]
+  where
+    page document r = do
+      (_, shown, quiet) <- begin False base r (program r)
+      (model, html) <- shown.now `finally` shown.end
+      let given = if quiet then "<script type=\"application/json\" id=\"vef-model\">" ++ S.replace "<" "\\u003c" (encode model) ++ "</script>" else ""
+      pure (filled base document ((program r).title model) "" given html)
+
+-- The routes of a program that goes on here, at every address below this one,
+-- in a document (blank, or one's own with the same element). A page whose
+-- browser has gone is kept for a minute, in case it comes back.
+live :: String -> String -> (Request -> Pages model msg) -> IO [Route]
+live base document program = do
+  open <- newMVar Map.empty
+  let known r = Map.lookup (pathValue "id" r) <$> readMVar open
+
+      page r
+        | isFile r = pure notFound
+        | otherwise = do
+          let p = program r
+          (here, shown, _) <- begin True base r p {view = withPrevented . p.view}
+          (model, html) <- shown.now `onException` shown.end
+          id <- goNewID
+          modifyMVar_ open (pure . Map.insert id here)
+          void (forkIO (kept here >> shown.end >> modifyMVar_ open (pure . Map.delete id)))
+          let script = "<script src=\"" ++ base ++ "_vef/live.js\" defer></script>"
+          pure (filled base document (p.title model) (" data-vef-live=\"" ++ base ++ "_vef/" ++ id ++ "\"") script html)
+
+      kept here = do
+        threadDelay 5000000
+        idle <- goIdle here
+        when (idle < 60) (kept here)
+
+      messages r = known r >>= \case
+        Nothing -> pure (events (\send -> send goReload))
+        Just here -> pure (events (\send -> bracket_ (goStream here 1) (goStream here (-1)) (sending here send (fromMaybe 0 (queryParam "after" r >>= read)))))
+
+      sending here send n = do
+        context <- currentContext
+        goNext here context n >>= \case
+          Right m | m /= "" -> send m >> sending here send (n + 1)
+          _ -> pure ()
+
+      told r
+        | header "Content-Type" r /= Just "application/json" = pure (withStatus 415 (text "what happened is JSON"))
+        | otherwise = known r >>= \case
+          Nothing -> pure (withStatus 410 (text "this page is not here any more"))
+          Just here -> either (withStatus 400 . text) (const noContent) <$> goHear here r.body
+  pure
+    [ route ("GET " ++ base ++ "{path...}") page
+    , route ("GET " ++ base ++ "_vef/live.js") (\_ -> pure (withHeader "Content-Type" "text/javascript" (text goScript)))
+    , route ("GET " ++ base ++ "_vef/{id}") messages
+    , route ("POST " ++ base ++ "_vef/{id}") told
+    ]
+
+-- A page with nothing but the program.
+blank :: String
+blank = "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title></title>\n</head>\n<body>\n<div id=\"vef\"></div>\n</body>\n</html>\n"
+
+-- Who answers the calls of a page that is made here, for a request: the same
+-- routes (callRoutes), with no network, and for who made it, by the cookies.
+serverFor :: [Route] -> Request -> Server
+serverFor rs r = Server $ \path body -> do
+  let asked = withBody "application/json" body (request "POST" path)
+  a <- answer rs asked {headers = [(k, v) | k <- ["Cookie", "Authorization"], Just v <- [header k r]] ++ asked.headers}
+  pure (if a.status >= 200 && a.status < 300 then Right a.body else Left (BadStatus a.status a.body))
+
+-- Starts the program where a request asks for it, and waits for its commands.
+begin :: Bool -> String -> Request -> Pages model msg -> IO (Page, Shown model msg, Bool)
+begin goesOn base r p = do
+  let address = "/" ++ fromMaybe r.url (S.stripPrefix base r.url)
+  here <- goLive goesOn address
+  shown <- run here goesOn (pagesAt p address)
+  quiet <- goQuiet here 500
+  let whole = bracket_ (goLock here) (goUnlock here)
+  pure (here, Shown {now = bracket_ (goLock here) (goUnlock here) shown.now, end = whole shown.end}, quiet)
+
+isFile :: Request -> Bool
+isFile r = S.elem '.' (last' (S.splitOn "/" (pathValue "path" r)))
+  where last' = foldl (\_ s -> s) ""
+
+filled :: String -> String -> String -> String -> String -> Html msg -> Response
+filled base document title attributes after html = Network.HTTP.Server.html $
+  document
+    |> (\d -> if S.isInfixOf "<base " d then d else S.replace "<head>" ("<head>\n<base href=\"" ++ base ++ "\">") d)
+    |> titled
+    |> S.replace "<div id=\"vef\"></div>" ("<div id=\"vef\" data-vef-nodes=\"" ++ show nodes ++ "\"" ++ attributes ++ ">" ++ inside ++ "</div>" ++ after)
+  where
+    (inside, nodes) = toPage html
+    titled d = case S.splitOn "<title>" d of
+      before : rest : more | _ : end <- S.splitOn "</title>" rest -> before ++ "<title>" ++ escapeHtml title ++ "</title>" ++ S.intercalate "</title>" end ++ mconcat (map ("<title>" ++) more)
+      _ -> d
+
+foreign import go "github.com/Ragnagrok/vef/dom.Live" goLive :: Bool -> String -> IO Page
+foreign import go "github.com/Ragnagrok/vef/dom.NewID" goNewID :: IO String
+foreign import go "github.com/Ragnagrok/vef/dom.Script" goScript :: String
+foreign import go "github.com/Ragnagrok/vef/dom.Reload" goReload :: String
+foreign import go ".Quiet" goQuiet :: Page -> Int -> IO Bool
+foreign import go ".Idle()" goIdle :: Page -> IO Double
+foreign import go ".Stream" goStream :: Page -> Int -> IO ()
+foreign import go ".Next" goNext :: Page -> Context -> Int -> IO (Either String String)
+foreign import go ".Hear" goHear :: Page -> String -> IO (Either String ())

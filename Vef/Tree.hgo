@@ -12,12 +12,13 @@
 -- happened on and of those around it.
 module Vef.Tree
   ( Html (..), Space (..), Attribute (..), Property (..), How (..), Canvas
-  , Patch (..), Slot (..), diff, patch, handlers, toString, remember
+  , Patch (..), Slot (..), diff, patch, handlers, toString, toPage, withPrevented, remember
   ) where
 
 import Data.Encoding (escapeHtml)
 import Data.List (intercalate, sortOn, tails)
 import qualified Data.Map as Map
+import qualified Data.String as S
 import Vef.Event (Event)
 
 -- A page or a part of it, whose events give messages of this type.
@@ -247,10 +248,50 @@ toString = \case
   Text s -> escapeHtml s
   Remember _ _ html -> toString html
   Node _ tag as cs
-    | elem tag ["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"] -> open
-    | otherwise -> open ++ mconcat (map toString cs) ++ "</" ++ tag ++ ">"
-    where
-      open = "<" ++ tag ++ mconcat [" " ++ k ++ "=\"" ++ escapeHtml v ++ "\"" | (k, v) <- written as] ++ ">"
+    | elem tag void -> open tag as
+    | otherwise -> open tag as ++ mconcat (map toString cs) ++ "</" ++ tag ++ ">"
+
+-- The same for a browser whose page goes on from it, and how many nodes it is.
+-- HTML joins two texts that are together, and has none that is empty, so a
+-- comment says where each is (dom/adopt.js takes them away).
+toPage :: Html msg -> (String, Int)
+toPage html = (mconcat (written' [html]), nodes html)
+  where
+    written' = after False
+    after _ [] = []
+    after joined (c : cs) = case c of
+      Remember _ _ made -> after joined (made : cs)
+      Text "" -> "<!--0-->" : after False cs
+      Text s -> ["<!--1-->" | joined] ++ escapeHtml s : after True cs
+      Node _ tag as inner
+        | elem tag void -> open tag as : after False cs
+        -- in these a comment is text, and the first line, if it is empty, is lost
+        | elem tag ["style", "script"] -> open tag as : map (S.replace "</" "<\\/") (texts inner) ++ closed tag cs
+        | elem tag ["textarea", "title"] -> open tag as : map escapeHtml (lost (texts inner)) ++ closed tag cs
+        | tag == "pre" -> open tag as : lost (written' inner) ++ closed tag cs
+        | otherwise -> open tag as : written' inner ++ closed tag cs
+    closed tag cs = ("</" ++ tag ++ ">") : after False cs
+    texts cs = [s | Text s <- cs]
+    lost ss = if S.isPrefixOf "\n" (mconcat ss) then "\n" : ss else ss
+    nodes = \case
+      Text _ -> 1
+      Remember _ _ made -> nodes made
+      Node _ _ _ cs -> foldl (\n c -> n + nodes c) 1 cs
+
+-- The page, with each element saying, in an attribute, with which events the
+-- browser is not to do what it does by itself: for one whose program is
+-- somewhere else, and would say it late.
+withPrevented :: Html msg -> Html msg
+withPrevented = \case
+  Text s -> Text s
+  Remember k made html -> Remember k made (withPrevented html)
+  Node space tag as cs -> Node space tag (as ++ [Attribute "data-vef-prevent" (S.intercalate " " events) | events <- [[event | On event how _ <- as, how.prevent]], not (null events)]) (map withPrevented cs)
+
+void :: [String]
+void = ["area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]
+
+open :: String -> [Attribute msg] -> String
+open tag as = "<" ++ tag ++ mconcat [" " ++ k ++ "=\"" ++ escapeHtml v ++ "\"" | (k, v) <- written as] ++ ">"
 
 -- The last of each.
 properties :: [Attribute msg] -> [Property]

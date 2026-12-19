@@ -3,10 +3,12 @@ module VefTest
   ( changesAreMade, nothingToChange, onlyTheText, keptByKey, clicksBubble, fieldsSayTheirText, nobodyHears, eventsAreRead, mapped, asText
   , rotationsTurn, rotationsKeepTheLength, oneAfterTheOther, lookingAt, waves, diagonalsAreNotFaster, drawn
   , addressesAreRead, addressesAsWritten, routesAreRead
+  , forABrowserToGoOn, textsAreApart
   ) where
 
 import Prelude hiding (div)
 import Data.List (nub)
+import qualified Data.String as S
 import Test.QuickCheck
 import Vef.Event (Event, fromJson, key, pageX)
 import Vef.Html
@@ -209,3 +211,14 @@ from url = case url.path of
 
 routesAreRead :: Route -> Property
 routesAreRead r = from (fromAddress (address (to r))) === Just r
+
+-- As HTML that a browser goes on from --------------------------------------------
+
+-- It is the same page with comments, which say where texts end.
+forABrowserToGoOn :: Page' -> Property
+forABrowserToGoOn (Page' html) = S.replace "<!--0-->" "" (S.replace "<!--1-->" "" (fst (toPage html))) === toString html
+
+textsAreApart :: Property
+textsAreApart =
+  map toPage [p [] [text "a", text "b", text "", text "c"], pre [] [text "\n<a"], textarea [] [text "\na"], input [] []]
+    === [("<p>a<!--1-->b<!--0-->c</p>", 5), ("<pre>\n\n&lt;a</pre>", 2), ("<textarea>\n\na</textarea>", 2), ("<input>", 1)]

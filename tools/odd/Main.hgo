@@ -1,0 +1,52 @@
+-- A page with what HTML reads in another way than it was written, for
+-- tools/live.mjs: served by Vef.Server's live.
+import Prelude hiding (div, span)
+import Network.HTTP.Server (address, defaultSettings, listen, serveOn)
+import Vef
+import Vef.Event (key)
+import Vef.Html
+import Vef.Server
+import qualified Vef.Svg as Svg
+import Vef.Url (Url, at, param, withParam)
+
+main :: IO ()
+main = do
+  routes <- live "/in/" blank (\_ -> odd)
+  listen "localhost:0" >>= either putStrLn (\l -> putStrLn ("serving on http://" ++ address l ++ "/in/") >> serveOn defaultSettings l routes)
+
+data Model = Model {typed :: String, sent :: [String], ticks :: Int, pressed :: String, mended :: Bool}
+
+data Msg = Typed String | Send | Tick | Pressed String | Moved Url | Chosen String
+
+odd :: Pages Model Msg
+odd = Pages
+  { start = \url -> (Model {typed = param "typed" url, sent = [], ticks = 0, pressed = "", mended = param "mended" url /= ""}, [])
+  , update = \msg m -> case msg of
+      Typed s -> (m {typed = s}, [])
+      Send -> (m {sent = m.sent ++ [m.typed], typed = ""}, [goToInstead (at ["sent"] |> withParam "n" (show (length m.sent + 1)))])
+      Tick -> (m {ticks = m.ticks + 1}, [])
+      Pressed k -> (m {pressed = k}, [])
+      Chosen s -> (m {pressed = s}, [])
+      Moved _ -> (m, [])
+  , subscriptions = \m -> [every 100 (\_ -> Tick) | m.ticks < 5] ++ [onKeyDown (Pressed . key)]
+  , title = \m -> "Odd " ++ show (length m.sent)
+  , view
+  , moved = Moved
+  }
+
+view :: Model -> Html Msg
+view m =
+  div []
+    [ form [onSubmit Send] [input [id_ "field", value m.typed, onInput Typed] []]
+    , p [id_ "said"] [text m.typed]
+    , ul [id_ "sent"] [li [] [text s] | s <- m.sent]
+    , p [id_ "ticks"] [text "", text "ticks: ", text (show m.ticks), text "", text " <&>"]
+    , p [id_ "pressed"] [text m.pressed]
+    , pre [] [text "\nline\n  two"]
+    , textarea [id_ "long", value "\nlong\n<b>"] []
+    , select [id_ "choice", value "b", onInput Chosen] [option [value v] [text v] | v <- ["a", "b", "c"]]
+    , node "style" [] [text "#said > b { color: red }"]
+    , Svg.svg [Svg.viewBox 0 0 10 10] [Svg.circle [Svg.cx 5, Svg.cy 5, Svg.r 3] []]
+      -- a browser puts a tbody here, so this page has to be made again
+    , if m.mended then table [] [tr [] [td [] [text "cell"]]] else text "no table"
+    ]

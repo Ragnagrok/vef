@@ -42,7 +42,6 @@ go run ./cmd/vef web examples/buttons -o out   # or leave the page in out/
 
 `-tinygo` builds the page with [TinyGo](https://tinygo.org), which has to be installed (or `TINYGO`
 say where it is): some 130 KB compressed in place of 750, as fast, and some seconds more to build.
-A page that stops threads (`timeout`, `race`, `withAsync`, `cancel`) cannot be built so.
 
 An example is a directory with its `Main.hgo` and the files its page asks for. They are Elm's, but
 for two: Mario is a viking here and Thwomp a runestone, since those drawings are Nintendo's.
@@ -73,6 +72,7 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 | `VefTest.hgo` | the tests that need no browser (`hago test`) |
 | `tools/browser.mjs` | drives each example in a browser |
 | `tools/app.mjs` | drives `apps/tasks` and its server in a browser |
+| `tools/live.mjs`, `tools/odd/` | a page that runs in its server, with a slow network and without one |
 | `tools/art.py` | draws the examples' images |
 
 `./check.sh` runs the tests, checks the formatting, and builds every example. With a browser,
@@ -86,9 +86,35 @@ The page is one that only starts the program, in the element whose id is `vef`. 
 where the first of them is:
 
 ```sh
-go run ./cmd/vef web apps/tasks -base /               # the page, into apps/tasks/web
-hago run apps/tasks/Server.hgo apps/tasks/web 8080    # and its server
+go run ./cmd/vef web apps/tasks -base /                 # the page, into apps/tasks/web
+hago run -i . apps/tasks/Server.hgo browser 8080        # and its server
 ```
+
+## The page made by its server
+
+This is an experiment, `Vef.Server`. The program of `apps/tasks` (`Page.hgo`) runs in three ways, and
+the same test drives them all:
+
+| | Where it runs | The browser gets | The list is seen | A click is seen |
+|---|---|---|---|---|
+| `browser` | the browser | 490 bytes, and the program | after 44 ms | after 0.8 ms |
+| `rendered` | the browser, from the page the server made | the page, and the program | after 10 ms | after 0.7 ms |
+| `live` | the server | the page, and 2.2 KB of JavaScript | after 8 ms | after 4.4 ms, and the network |
+
+The times are on one machine, with nothing to wait for from a network: there, `browser` has to bring
+the program first, 200 KB with TinyGo, and then the list. The sizes of scripts are compressed.
+
+- **`rendered`** sends the page as HTML, as it is when the commands it starts with have ended, with
+  its model. `resuming` goes on from there in the browser, with the elements that are there.
+- **`live`** keeps the program in the server while the page is open: some 100 KB of memory each with
+  its connection, of which 12 are the program's. The browser tells it what happens, and makes the
+  changes that come back. What is written in a field while the network is slow is not lost, nor is
+  what happens while there is none, for a minute.
+
+In a page that is `live`, `preventing` does nothing, a canvas cannot be painted, the files a user
+chooses do not arrive, and what moves goes at thirty frames a second at most. Its state is in one
+server's memory: with several, a browser has to go on with the same one, and a server that is
+replaced makes its open pages load again.
 
 ## What is not here
 

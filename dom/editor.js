@@ -2,7 +2,9 @@
 // the element where the program is shown, and gives the one that is called.
 const root = arguments[0], names = [];
 let nodes = [root];
-return (buffer, count, text, last) => {
+// ack is the last thing a server heard of, if one sends these: a field that
+// was written in since (live.js) keeps what it has
+return (buffer, count, text, last, ack = Infinity) => {
   if (!buffer) return nodes[count]; // Real: an element by its number
   const ops = new Int32Array(buffer);
   let i = 0, at = 0;
@@ -21,8 +23,8 @@ return (buffer, count, text, last) => {
       case 5: nodes[ops[i++]].style.removeProperty(names[ops[i++]]); break;
       // the cursor goes to the end of a field that is written, even with what
       // it has, so it is only written with something else
-      case 6: { const n = nodes[ops[i++]], v = read(ops[i++]); if (n.value !== v) n.value = v; break; }
-      case 7: { const n = nodes[ops[i++]], on = ops[i++] === 1; if (n.checked !== on) n.checked = on; break; }
+      case 6: { const n = nodes[ops[i++]], v = read(ops[i++]); if (n.value !== v && !(n.vefSent > ack)) n.value = v; break; }
+      case 7: { const n = nodes[ops[i++]], on = ops[i++] === 1; if (n.checked !== on && !(n.vefSent > ack)) n.checked = on; break; }
       case 8: nodes[ops[i++]].data = read(ops[i++]); break;
       case 9: nodes[ops[i++]].appendChild(nodes[ops[i++]]); break;
       case 10: {

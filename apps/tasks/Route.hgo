@@ -1,15 +1,16 @@
 -- Where the page can be, and its addresses.
 module Route (Route (..), Which (..), to, from) where
 
+import Data.Json (FromJson, ToJson)
 import Vef.Url
 
 data Route
   = Tasks Which
   | One Int
-  deriving (Eq, Show)
+  deriving (Eq, Show, ToJson, FromJson)
 
 data Which = Every | Open | Done
-  deriving (Eq, Show, Enum, Bounded)
+  deriving (Eq, Show, Enum, Bounded, ToJson, FromJson)
 
 -- A route that is new and has no address does not compile.
 to :: Route -> Url

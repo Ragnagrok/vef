@@ -25,20 +25,18 @@
 --
 -- go run github.com/Ragnagrok/vef/cmd/vef serve DIR shows the program in DIR.
 module Vef
-  ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..)
+  ( display, page, Page (..), pageWith, PageWith (..), pages, Pages (..), pagesAt, resuming
   , Cmd, perform, perform_, goTo, goToInstead, goBack
   , Sub, every, onAnimationFrame, onAnimationFrameDelta, onResize, onVisibilityChange
   , onKeyDown, onKeyUp, onPageClick, onPageMouseMove, onPageMouseDown, onPageMouseUp, preventing
   , windowSize
   ) where
 
-import Control.Concurrent
-import Control.Exception (try)
 import Control.Monad
-import Data.IORef
+import Data.Json (FromJson, decode)
 import Data.Time (Time, addSeconds, fromUnix, local)
-import Data.Vector (Vector, fromList)
-import Vef.Event (Event, number, bool, string)
+import Vef.Event (Event, bool, number, string)
+import Vef.Program
 import Vef.Tree
 import Vef.Url (Url, address, fromAddress)
 
@@ -71,6 +69,9 @@ data PageWith model msg = PageWith
   , view          :: model          -> Html msg
   }
 
+pageWith :: PageWith model msg -> IO ()
+pageWith p = inBrowser Program {start = p.start, update = p.update, subscriptions = p.subscriptions, title = Nothing, view = p.view}
+
 -- A program of several pages, each with an address (Vef.Url): it is started at
 -- the one the browser has, and told when it is at another, by a link of
 -- Vef.Html's, by goTo, or by the browser's own buttons. Only the address is
@@ -93,56 +94,57 @@ data Pages model msg = Pages
   }
 
 pages :: Pages model msg -> IO ()
-pages p = do
-  url <- goHere
-  running (Just p.title) PageWith
-    { start = p.start (fromAddress url)
-    , update = p.update
-    , subscriptions = \model -> Sub "move" goMoves (p.moved . fromAddress . string "") : p.subscriptions model
-    , view = p.view
-    }
+pages p = goBrowser >>= \page -> goHere page >>= inBrowser . pagesAt p
+
+-- It as it starts at an address.
+pagesAt :: Pages model msg -> String -> Program model msg
+pagesAt p url = Program
+  { start = p.start (fromAddress url)
+  , update = p.update
+  , subscriptions = \model -> Sub "move" goMoves (p.moved . fromAddress . string "") : p.subscriptions model
+  , title = Just p.title
+  , view = p.view
+  }
+
+-- The same program, which goes on from the model that a server sent in the
+-- page, if it did (rendered, of Vef.Server), and does not do again the commands
+-- that it started with.
+resuming :: FromJson model => Pages model msg -> Pages model msg
+resuming p = p {start = \url -> case decode (goGiven ()) of
+  Right model -> (model, [])
+  Left _ -> p.start url}
 
 -- Commands ---------------------------------------------------------------------
 
--- Something to do, whose result comes back as a message.
-newtype Cmd msg = Cmd (IO (Maybe msg))
-
-instance Functor Cmd where
-  fmap f (Cmd io) = Cmd (fmap (fmap f) io)
-
--- Any action is a command: perform (NewFace <$> randomRIO (1, 6)). It runs on
+-- A Cmd is something to do, whose result comes back as a message. Any action is
+-- one: perform (NewFace <$> randomRIO (1, 6)). It runs on
 -- a thread of its own, so it can wait for a server, or a second.
 perform :: IO msg -> Cmd msg
-perform io = Cmd (Just <$> io)
+perform io = Cmd (\_ -> Just <$> io)
 
 -- One with nothing to tell.
 perform_ :: IO () -> Cmd msg
-perform_ io = Cmd (Nothing <$ io)
+perform_ io = Cmd (\_ -> Nothing <$ io)
 
 -- To another address of a program of pages, as a link would; or instead of the
 -- one there is, to which the browser's button does not go back: for what is
 -- being searched for, at each letter. goBack is that button.
 goTo, goToInstead :: Url -> Cmd msg
-goTo url = perform_ (goMove (address url) False)
-goToInstead url = perform_ (goMove (address url) True)
+goTo url = Cmd (\page -> Nothing <$ goMove page (address url) False)
+goToInstead url = Cmd (\page -> Nothing <$ goMove page (address url) True)
 
 goBack :: Cmd msg
-goBack = perform_ goHistoryBack
+goBack = Cmd (\page -> Nothing <$ goHistoryBack page)
 
 -- Subscriptions ----------------------------------------------------------------
 
--- What happens outside the page's elements. subscriptions is asked for them
+-- A Sub is something that happens outside the page's elements. subscriptions is asked for them
 -- after each message, and one that is no longer there ends: a clock that is
 -- stopped is a model whose subscriptions are [].
-data Sub msg = Sub String ((Event -> IO ()) -> IO Off) (Event -> msg)
-
-instance Functor Sub where
-  fmap f (Sub name begin g) = Sub name begin (f . g)
-
 -- The time, each so many milliseconds: every 1000 Tick. It is the local one,
 -- so Data.Time's hour is that of the user's clock.
 every :: Double -> (Time -> msg) -> Sub msg
-every ms f = Sub ("every " ++ show ms) (goEvery ms) (f . toTime)
+every ms f = Sub ("every " ++ show ms) (\page -> goEvery page ms) (f . toTime)
 
 -- Before each time the browser paints, some sixty a second: with the time, or
 -- with the milliseconds since the last one.
@@ -158,12 +160,12 @@ toTime e = local (addSeconds (number "" e / 1000) (fromUnix 0))
 -- The width and the height of the window, when they change. windowSize gives
 -- them now.
 onResize :: (Double -> Double -> msg) -> Sub msg
-onResize f = Sub "resize" (goOn "window" "resize") (\e -> f (number "target.innerWidth" e) (number "target.innerHeight" e))
+onResize f = Sub "resize" (\page -> goOn page "window" "resize") (\e -> f (number "target.innerWidth" e) (number "target.innerHeight" e))
 
 -- Whether the page is seen: it is not in another tab. No key is heard then,
 -- not even that it was let go.
 onVisibilityChange :: (Bool -> msg) -> Sub msg
-onVisibilityChange f = Sub "visibility" (goOn "document" "visibilitychange") (\e -> f (not (bool "target.hidden" e)))
+onVisibilityChange f = Sub "visibility" (\page -> goOn page "document" "visibilitychange") (\e -> f (not (bool "target.hidden" e)))
 
 -- The keyboard and the mouse, wherever they are in the page: what to take of
 -- each event is in Vef.Event, as in onKeyDown (Pressed . key).
@@ -176,210 +178,18 @@ onPageMouseDown = onDocument "mousedown"
 onPageMouseUp = onDocument "mouseup"
 
 onDocument :: String -> (Event -> msg) -> Sub msg
-onDocument event f = Sub event (goOn "document" event) f
+onDocument event f = Sub event (\page -> goOn page "document" event) f
 
 -- The same, but with these events the browser does not do what it does by
 -- itself: scroll the page with the arrows, or with the space bar.
 --
 --   preventing ((== " ") . key) (onKeyDown (Pressed . key))
 preventing :: (Event -> Bool) -> Sub msg -> Sub msg
-preventing which (Sub name begin f) = Sub name (\hear -> begin (\e -> when (which e) (goPrevent e) >> hear e)) f
+preventing which (Sub name begin f) = Sub name (\page hear -> begin page (\e -> when (which e) (goPrevent e) >> hear e)) f
 
 windowSize :: IO (Double, Double)
 windowSize = (,) <$> goWidth <*> goHeight
 
--- The program running ----------------------------------------------------------
-
--- A subscription that is on: its name, what it does with an event now, and
--- what ends it.
-data Running = Running {name :: String, hear :: IORef (Event -> IO ()), off :: Off}
-
-pageWith :: PageWith model msg -> IO ()
-pageWith = running Nothing
-
--- The program, and the title it gives the page, if it does.
-running :: Maybe (model -> String) -> PageWith model msg -> IO ()
-running titled p = do
-  let (model0, commands0) = p.start
-  root <- goRoot
-  model <- newIORef model0
-  seen <- newIORef (p.view model0) -- the view that the browser has
-  late <- newIORef False           -- whether the model is ahead of it
-  subscribed <- newIORef []
-  listening <- newIORef []
-  failed <- newIORef False
-  let -- a failure is said on the page, where nothing else happens any more
-    safely :: IO () -> IO ()
-    safely action = do
-      stopped <- readIORef failed
-      unless stopped (try action >>= either (\why -> writeIORef failed True >> goFailed why) pure)
-
-    send msg = do
-      m <- readIORef model
-      let (m', commands) = p.update msg m
-      writeIORef model m'
-      subscribe m'
-      mapM_ execute commands
-      isLate <- readIORef late
-      unless isLate (writeIORef late True >> goNextFrame (safely paint))
-
-    execute (Cmd io) = void (forkIO (safely (io >>= mapM_ send)))
-
-    paint = do
-      isLate <- readIORef late
-      when isLate $ do
-        writeIORef late False
-        old <- readIORef seen
-        m <- readIORef model
-        let new = p.view m
-        mapM_ (\t -> goSetTitle (t m)) titled
-        node <- goChild root 0
-        writeIORef seen new
-        mapM_ (apply hears node) (diff old new)
-        goFlush
-
-    hears event = do
-      known <- readIORef listening
-      unless (elem event known) $ do
-        modifyIORef listening (event :)
-        goListen root event (\e path bubbles -> safely (heard event e (foldr (:) [] path) bubbles))
-
-    heard event e path bubbles = do
-      html <- readIORef seen
-      tell e (handlers event bubbles path html)
-
-    tell _ [] = pure ()
-    tell e ((how, f) : rest) = case f e of
-      Nothing -> tell e rest
-      Just msg -> do
-        when how.prevent (goPrevent e)
-        send msg
-        unless how.stop (tell e rest)
-
-    subscribe m = do
-      old <- readIORef subscribed
-      let wanted = numbered (p.subscriptions m)
-      forM_ old $ \r -> unless (any ((== r.name) . fst) wanted) (goStop r.off)
-      new <- forM wanted $ \(name, Sub _ begin f) -> do
-        -- a frame's message is painted in that frame, and not in the next; and
-        -- a move at once, for the browser to go where the page was
-        let hear e = do
-              send (f e)
-              when (elem name ["frame", "delta", "move"]) paint
-              when (name == "move") goArrive
-        case [r | r <- old, r.name == name] of
-          r : _ -> writeIORef r.hear hear >> pure r
-          [] -> do
-             ref <- newIORef hear
-             off <- begin (\e -> safely (readIORef ref >>= \h -> h e))
-             pure Running {name, hear = ref, off}
-      writeIORef subscribed new
-
-  safely $ do
-    html <- readIORef seen
-    goAppend root =<< create hears html
-    goFlush
-    subscribe model0
-    forM_ titled $ \t -> goSetTitle (t model0) >> goArrive
-    mapM_ execute commands0
-  forever (threadDelay 3600000000)
-
--- Two subscriptions to the same are two: the second is named apart.
-numbered :: [Sub msg] -> [(String, Sub msg)]
-numbered subs = go [] subs
-  where
-    go _ [] = []
-    go before (s@(Sub name _ _) : rest) =
-      let n = length (filter (== name) before)
-       in (if n == 0 then name else name ++ " " ++ show n, s) : go (name : before) rest
-
--- The browser's page -----------------------------------------------------------
-
--- They are not made one by one, since to cross from WebAssembly to the browser
--- takes longer than most of them: goFlush has them all made at once.
-create :: (String -> IO ()) -> Html msg -> IO Node
-create hears = \case
-  Text s -> goText s
-  Remember _ _ html -> create hears html
-  Node space tag attributes children -> do
-    node <- goElement (space == SvgSpace) tag
-    mapM_ (set node) attributes
-    forM_ children (\c -> create hears c >>= goAppend node)
-    -- a select has no option to choose before it has its options
-    forM_ attributes $ \case
-      Property q -> setProperty node q
-      Draw _ draw -> goReal node >>= draw
-      On event _ _ -> hears event
-      _ -> pure ()
-    pure node
-
-set :: Node -> Attribute msg -> IO ()
-set node = \case
-  Attribute k v -> goSetAttribute node k v
-  Style k v -> goSetStyle node k v
-  _ -> pure ()
-
-setProperty :: Node -> Property -> IO ()
-setProperty node = \case
-  Value s -> goSetValue node s
-  Checked on -> goSetChecked node on
-
-apply :: (String -> IO ()) -> Node -> Patch msg -> IO ()
-apply hears node = \case
-  Replace html -> create hears html >>= goReplace node
-  SetText s -> goSetText node s
-  SetAttribute k v -> goSetAttribute node k v
-  RemoveAttribute k -> goRemoveAttribute node k
-  SetStyle k v -> goSetStyle node k v
-  RemoveStyle k -> goRemoveStyle node k
-  SetProperty q -> setProperty node q
-  RemoveProperty (Value _) -> goSetValue node ""
-  RemoveProperty (Checked _) -> goSetChecked node False
-  Redraw draw -> goReal node >>= draw
-  Hear event -> hears event
-  Append children -> forM_ children (\c -> create hears c >>= goAppend node)
-  Keep n -> goKeep node n
-  Arrange i n slots -> do
-    -- a loop, with the last first: a long forM would be as many calls deep
-    nodes <- foldM (\done slot -> (: done) <$> (case slot of Was j -> goChild node j; New c -> create hears c)) [] slots
-    goArrange node i n (fromList (map (\case Was j -> j; New _ -> -1) slots)) (fromList (reverse nodes))
-  Child i patches -> goChild node i >>= \child -> mapM_ (apply hears child) patches
-
--- An element or a text, until the next goFlush.
-foreign import go type "github.com/Ragnagrok/vef/dom.Node" Node
-foreign import go type "github.com/Ragnagrok/vef/dom.Off" Off
-
-foreign import go "github.com/Ragnagrok/vef/dom.Root" goRoot :: IO Node
-foreign import go "github.com/Ragnagrok/vef/dom.Text" goText :: String -> IO Node
-foreign import go "github.com/Ragnagrok/vef/dom.Element" goElement :: Bool -> String -> IO Node
-foreign import go "github.com/Ragnagrok/vef/dom.SetAttribute" goSetAttribute :: Node -> String -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.RemoveAttribute" goRemoveAttribute :: Node -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.SetStyle" goSetStyle :: Node -> String -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.RemoveStyle" goRemoveStyle :: Node -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.SetValue" goSetValue :: Node -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.SetChecked" goSetChecked :: Node -> Bool -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.SetText" goSetText :: Node -> String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Append" goAppend :: Node -> Node -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Keep" goKeep :: Node -> Int -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Arrange" goArrange :: Node -> Int -> Int -> Vector Int -> Vector Node -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Child" goChild :: Node -> Int -> IO Node
-foreign import go "github.com/Ragnagrok/vef/dom.Replace" goReplace :: Node -> Node -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Flush" goFlush :: IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Real" goReal :: Node -> IO Canvas
-foreign import go "github.com/Ragnagrok/vef/dom.Listen" goListen :: Node -> String -> (Event -> Vector Int -> Bool -> IO ()) -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Prevent" goPrevent :: Event -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.NextFrame" goNextFrame :: IO () -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.On" goOn :: String -> String -> (Event -> IO ()) -> IO Off
-foreign import go "github.com/Ragnagrok/vef/dom.Every" goEvery :: Double -> (Event -> IO ()) -> IO Off
-foreign import go "github.com/Ragnagrok/vef/dom.Frames" goFrames :: (Event -> IO ()) -> IO Off
-foreign import go "github.com/Ragnagrok/vef/dom.Deltas" goDeltas :: (Event -> IO ()) -> IO Off
-foreign import go ".Stop()" goStop :: Off -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Given" goGiven :: () -> String
 foreign import go "github.com/Ragnagrok/vef/dom.Width" goWidth :: IO Double
 foreign import go "github.com/Ragnagrok/vef/dom.Height" goHeight :: IO Double
-foreign import go "github.com/Ragnagrok/vef/dom.Here" goHere :: IO String
-foreign import go "github.com/Ragnagrok/vef/dom.Moves" goMoves :: (Event -> IO ()) -> IO Off
-foreign import go "github.com/Ragnagrok/vef/dom.Move" goMove :: String -> Bool -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Back" goHistoryBack :: IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Arrive" goArrive :: IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.SetTitle" goSetTitle :: String -> IO ()
-foreign import go "github.com/Ragnagrok/vef/dom.Failed" goFailed :: String -> IO ()

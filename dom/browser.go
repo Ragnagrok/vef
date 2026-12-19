@@ -3,6 +3,7 @@
 package dom
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"syscall/js"
@@ -51,53 +52,94 @@ func Bool(path string, v Value) bool {
 
 // --- the page ---
 
-// Root is where the program is shown: the element whose id is vef, or one put
-// at the end of the page. What it had is taken away.
-func Root() Node {
+// place is what a page of the browser's has besides: nothing, since there is
+// only one, and what is of it is the browser's.
+type place struct{}
+
+// The page the program is in.
+var here = newPage()
+
+func Browser() *Page { return here }
+
+// These are for a page of a server (live.go).
+func (p *Page) Server() bool { return false }
+func (p *Page) Draws() bool  { return true }
+func (p *Page) Lock()        {}
+func (p *Page) Unlock()      {}
+func (p *Page) Working(Int)  {}
+func (p *Page) Again(func()) {}
+func (p *Page) Forget()      {}
+func (p *Page) Close()       {}
+
+// Root makes the place where the program is shown: the element whose id is
+// vef, or one put at the end of the page. It says whether what it has is what
+// a server already put there (Vef.Server), and is the program's to go on with;
+// if not, it is taken away.
+func (p *Page) Root() bool {
 	root := document.Call("getElementById", "vef")
 	if root.IsNull() {
 		root = document.Call("createElement", "div")
 		root.Set("id", "vef")
 		document.Get("body").Call("appendChild", root)
 	}
-	root.Set("textContent", "")
 	rootValue = root
 	editor = window.Get("Function").New(editorSource).Invoke(root)
 	numbers = window.Get("Uint8Array").New(0)
-	return 0
+	given := root.Call("getAttribute", "data-vef-nodes")
+	if !given.IsNull() {
+		root.Call("removeAttribute", "data-vef-nodes")
+		if window.Get("Function").New(adoptSource).Invoke(root, given).Bool() {
+			return true
+		}
+	}
+	root.Set("textContent", "")
+	return false
 }
 
-// editor makes the changes of a page that are written down (page.go).
+// editor makes the changes of a page that are written down (page.go), and
+// adopt finds whether a page that came as HTML is the one the program sees.
 //
 //go:embed editor.js
 var editorSource string
 
+//go:embed adopt.js
+var adoptSource string
+
 var editor, numbers, rootValue Value
 
-func send(last bool) {
-	if len(ops) == 0 {
+// Given is the model that came in the page, as JSON, or "".
+func Given(struct{}) string {
+	at := document.Call("getElementById", "vef-model")
+	if at.IsNull() {
+		return ""
+	}
+	return at.Get("textContent").String()
+}
+
+func (p *Page) send(last bool) {
+	if len(p.ops) == 0 {
 		return
 	}
-	bytes := unsafe.Slice((*byte)(unsafe.Pointer(&ops[0])), len(ops)*4)
+	bytes := unsafe.Slice((*byte)(unsafe.Pointer(&p.ops[0])), len(p.ops)*4)
 	if numbers.Length() < len(bytes) {
 		numbers = window.Get("Uint8Array").New(2 * len(bytes))
 	}
 	js.CopyBytesToJS(numbers, bytes)
-	editor.Invoke(numbers.Get("buffer"), len(ops), text.String(), last)
-	ops = ops[:0]
-	text.Reset()
+	editor.Invoke(numbers.Get("buffer"), len(p.ops), p.text.String(), last)
+	p.ops = p.ops[:0]
+	p.text.Reset()
 }
 
 // Flush makes the changes written down until now. The nodes they were about
 // are no longer known by their numbers.
-func Flush() {
-	send(true)
-	nodes = 1
+func (p *Page) Flush() {
+	p.send(true)
+	p.nodes = 1
 }
 
 // Real is an element itself, once what is written down is done.
-func Real(n Node) Value {
-	send(false)
+func (p *Page) Real(n Node) Value {
+	p.send(false)
 	return editor.Invoke(js.Null(), int(n))
 }
 
@@ -105,7 +147,7 @@ func Real(n Node) Value {
 // element is (the position of each child from root's first, whose own is not
 // said) and whether those around it hear it too. It does on the way down, when
 // also those that do not bubble pass by root.
-func Listen(_ Node, event string, f func(Value, []Int, bool)) {
+func (p *Page) Listen(event string, f func(Value, []Int, bool)) {
 	root := rootValue
 	root.Call("addEventListener", event, js.FuncOf(func(_ Value, args []Value) any {
 		e := args[0]
@@ -140,7 +182,7 @@ type Off struct{ stop func() }
 func (o Off) Stop() { o.stop() }
 
 // NextFrame runs f before the browser paints again.
-func NextFrame(f func()) {
+func (p *Page) NextFrame(f func()) {
 	var g js.Func
 	g = js.FuncOf(func(Value, []Value) any {
 		g.Release()
@@ -151,7 +193,7 @@ func NextFrame(f func()) {
 }
 
 // On hears an event of the window or the document.
-func On(of, event string, f func(Value)) Off {
+func (p *Page) On(of, event string, f func(Value)) Off {
 	from := window
 	if of == "document" {
 		from = document
@@ -168,7 +210,7 @@ func On(of, event string, f func(Value)) Off {
 }
 
 // Every gives f the time, in milliseconds since 1970, each so many of them.
-func Every(ms float64, f func(Value)) Off {
+func (p *Page) Every(ms float64, f func(Value)) Off {
 	g := js.FuncOf(func(Value, []Value) any {
 		f(window.Get("Date").Call("now"))
 		return nil
@@ -182,11 +224,11 @@ func Every(ms float64, f func(Value)) Off {
 
 // Frames gives f the time before each paint, and Deltas the milliseconds since
 // the last one.
-func Frames(f func(Value)) Off {
+func (p *Page) Frames(f func(Value)) Off {
 	return frames(func(float64) { f(window.Get("Date").Call("now")) })
 }
 
-func Deltas(f func(Value)) Off {
+func (p *Page) Deltas(f func(Value)) Off {
 	last := -1.0
 	return frames(func(now float64) {
 		if last >= 0 {
@@ -215,7 +257,7 @@ func Width() float64  { return window.Get("innerWidth").Float() }
 func Height() float64 { return window.Get("innerHeight").Float() }
 
 // Failed says on the page that the program failed, and why.
-func Failed(why string) {
+func (p *Page) Failed(why string) {
 	window.Get("console").Call("error", why)
 	box := document.Call("createElement", "pre")
 	box.Set("textContent", "The program failed: "+why)
@@ -228,7 +270,12 @@ func Failed(why string) {
 
 // wait is what a promise gives, or why it fails. It stops this goroutine, and
 // not the page.
-func wait(promise Value) (Value, error) {
+func wait(promise Value) (Value, error) { return waitUntil(nil, promise) }
+
+var errEnded = errors.New("the thread that asked was cancelled")
+
+// waitUntil also stops waiting when ended is closed.
+func waitUntil(ended <-chan struct{}, promise Value) (Value, error) {
 	type result struct {
 		v   Value
 		err error
@@ -246,11 +293,22 @@ func wait(promise Value) (Value, error) {
 		done <- result{js.Undefined(), errors.New(window.Get("String").Invoke(args[0]).String())}
 		return nil
 	})
-	defer ok.Release()
-	defer bad.Release()
+	release := func() {
+		ok.Release()
+		bad.Release()
+	}
 	promise.Call("then", ok, bad)
-	r := <-done
-	return r.v, r.err
+	select {
+	case r := <-done:
+		release()
+		return r.v, r.err
+	case <-ended:
+		go func() { // one of them is still called
+			<-done
+			release()
+		}()
+		return js.Undefined(), errEnded
+	}
 }
 
 type Response struct {
@@ -258,17 +316,26 @@ type Response struct {
 	Body   string
 }
 
-func Fetch(method, url, contentType, body string) (Response, error) {
-	options := map[string]any{"method": method}
+// Fetch stops asking when ctx ends.
+func Fetch(ctx context.Context, method, url, contentType, body string) (Response, error) {
+	stop := window.Get("AbortController").New()
+	asked := func(promise Value) (Value, error) {
+		v, err := waitUntil(ctx.Done(), promise)
+		if err == errEnded {
+			stop.Call("abort")
+		}
+		return v, err
+	}
+	options := map[string]any{"method": method, "signal": stop.Get("signal")}
 	if contentType != "" {
 		options["headers"] = map[string]any{"Content-Type": contentType}
 		options["body"] = body
 	}
-	r, err := wait(window.Call("fetch", url, options))
+	r, err := asked(window.Call("fetch", url, options))
 	if err != nil {
 		return Response{}, err
 	}
-	text, err := wait(r.Call("text"))
+	text, err := asked(r.Call("text"))
 	if err != nil {
 		return Response{}, err
 	}
