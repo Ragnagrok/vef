@@ -1,0 +1,155 @@
+module PageTest (listsAndFilters, sorts, lendsWithProblems, returnsOptimistically, returnFails, deletesWithDialog, addsATool, notFound) where
+
+import Data.Json (encode)
+import Page
+import Test.QuickCheck
+import Vef.Test
+
+tools :: [Tool]
+tools =
+  [ Tool {id = 1, name = "Hammer", category = "hand", borrower = Nothing, due = Nothing}
+  , Tool {id = 2, name = "Rake", category = "garden", borrower = Just "Bruno", due = Just "2020-01-01"}
+  , Tool {id = 3, name = "Drill", category = "power", borrower = Just "Ana", due = Just "2999-12-24"}
+  , Tool {id = 4, name = "handsaw", category = "hand", borrower = Nothing, due = Nothing}
+  ]
+
+serving :: IO ()
+serving = answering $ \method url _ -> pure $ case (method, url) of
+  ("GET", "/api/tools") -> ok tools
+  ("POST", "/api/tools/1/lend") -> ok Tool {id = 1, name = "Hammer", category = "hand", borrower = Just "Eva", due = Just "2999-01-01"}
+  ("POST", "/api/tools/3/return") -> ok Tool {id = 3, name = "Drill", category = "power", borrower = Nothing, due = Nothing}
+  ("POST", "/api/tools") -> answer 201 (encode Tool {id = 9, name = "Saw", category = "power", borrower = Nothing, due = Nothing})
+  ("DELETE", "/api/tools/1") -> answer 204 ""
+  _ -> answer 409 "{\"error\": \"Nope\"}"
+
+listsAndFilters :: Property
+listsAndFilters = ioProperty $ do
+  serving
+  s <- open page' "/?q=%20DRILL&available=1"
+  p0 <- shown s
+  a0 <- addressOf s
+  write s (field "Search") "ana"
+  p1 <- shown s
+  a1 <- addressOf s
+  write s (field "Search") ""
+  pick s (combobox "Category") "Hand tools"
+  p2 <- shown s
+  a2 <- addressOf s
+  pure $ textOf status p0 === "No tools match"
+    .&&. a0 === "/?q=%20DRILL&available=1"
+    .&&. textOf status p1 === "No tools match"
+    .&&. a1 === "/?q=ana&available=1"
+    .&&. texts (role "cell") p2 === ["Hammer", "Hand tools", "Available", "handsaw", "Hand tools", "Available"]
+    .&&. textOf status p2 === "2 tools"
+    .&&. a2 === "/?category=hand&available=1"
+
+sorts :: Property
+sorts = ioProperty $ do
+  serving
+  s <- open page' "/"
+  p0 <- shown s
+  click s (button "Category")
+  p1 <- shown s
+  click s (button "Category")
+  p2 <- shown s
+  click s (button "Name")
+  click s (button "Name")
+  p3 <- shown s
+  let names p = [n | (i, n) <- zip [0 :: Int ..] (texts (role "cell") p), i `mod` 3 == 0]
+  pure $ attributeOf "aria-sort" (named "Name" (role "columnheader")) p0 === Just "ascending"
+    .&&. attributeOf "aria-sort" (named "Category" (role "columnheader")) p0 === Nothing
+    .&&. names p0 === ["Drill", "Hammer", "handsaw", "Rake"]
+    .&&. names p1 === ["Rake", "Hammer", "handsaw", "Drill"]
+    .&&. names p2 === ["Drill", "Hammer", "handsaw", "Rake"]
+    .&&. names p3 === ["Rake", "handsaw", "Hammer", "Drill"]
+    .&&. take 1 (drop 2 (texts (role "cell") p0)) === ["Lent to Ana until 2999-12-24"]
+    .&&. take 1 (drop 11 (texts (role "cell") p0)) === ["Overdue: Bruno, since 2020-01-01"]
+
+lendsWithProblems :: Property
+lendsWithProblems = ioProperty $ do
+  serving
+  s <- open page' "/tools/1"
+  click s (button "Lend")
+  p0 <- shown s
+  f0 <- focusOf s
+  write s (field "Borrower") "Eva"
+  write s (field "Due date") "2000-01-01"
+  click s (button "Lend")
+  p1 <- shown s
+  write s (field "Due date") "2999-01-01"
+  click s (button "Lend")
+  p2 <- shown s
+  pure $ attributeOf "aria-invalid" (field "Borrower") p0 === Just "true"
+    .&&. attributeOf "aria-describedby" (field "Due date") p0 === Just "due-error"
+    .&&. f0 === "borrower"
+    .&&. asText p0 `contains` "Say who borrows it" .&&. asText p0 `contains` "Say when it is due"
+    .&&. asText p1 `contains` "The date is in the past"
+    .&&. asText p2 `contains` "Lent to Eva until 2999-01-01"
+    .&&. has p2 (button "Return")
+  where contains t w = counterexample t (any (== w) (lines t))
+
+returnsOptimistically :: Property
+returnsOptimistically = ioProperty $ do
+  serving
+  s <- open page' "/tools/3"
+  click s (button "Return")
+  p <- shown s
+  pure (asText p `contains` "Available")
+  where contains t w = counterexample t (any (== w) (lines t))
+
+returnFails :: Property
+returnFails = ioProperty $ do
+  answering $ \method url _ -> pure $ case (method, url) of
+    ("GET", "/api/tools") -> ok tools
+    _ -> unreachable
+  s <- open page' "/tools/3"
+  click s (button "Return")
+  p <- shown s
+  pure $ textOf alert p === "The server does not answer"
+    .&&. asText p `contains` "Lent to Ana until 2999-12-24"
+  where contains t w = counterexample t (any (== w) (lines t))
+
+deletesWithDialog :: Property
+deletesWithDialog = ioProperty $ do
+  serving
+  s <- open page' "/tools/1"
+  click s (button "Delete")
+  f0 <- focusOf s
+  p0 <- shown s
+  press s (button "Cancel") "Escape"
+  f1 <- focusOf s
+  p1 <- shown s
+  click s (button "Delete")
+  click s (button "Delete it")
+  a <- addressOf s
+  p2 <- shown s
+  pure $ f0 === "cancel"
+    .&&. has p0 (named "Delete Hammer?" (role "dialog")) === True
+    .&&. has p1 (role "dialog") === False
+    .&&. f1 === "delete"
+    .&&. a === "/"
+    .&&. texts (role "cell") p2 === ["Drill", "Power tools", "Lent to Ana until 2999-12-24", "handsaw", "Hand tools", "Available", "Rake", "Garden", "Overdue: Bruno, since 2020-01-01"]
+
+addsATool :: Property
+addsATool = ioProperty $ do
+  serving
+  s <- open page' "/new"
+  click s (button "Add")
+  p0 <- shown s
+  write s (field "Name") "Saw"
+  pick s (combobox "Category") "Power tools"
+  click s (button "Add")
+  a <- addressOf s
+  t <- titleOf s
+  pure $ asText p0 `contains` "Give it a name" .&&. a === "/tools/9" .&&. t === "Saw"
+  where contains t w = counterexample t (any (== w) (lines t))
+
+notFound :: Property
+notFound = ioProperty $ do
+  serving
+  s <- open page' "/tools/77"
+  p <- shown s
+  t <- titleOf s
+  s2 <- open page' "/nowhere"
+  t2 <- titleOf s2
+  pure $ (t, t2, texts (role "heading") p) === ("Not found", "Not found", ["Not found"])

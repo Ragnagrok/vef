@@ -1,0 +1,10 @@
+import './style.css';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router';
+import { App } from './App';
+
+createRoot(document.getElementById('app')!).render(
+  <BrowserRouter>
+    <App />
+  </BrowserRouter>,
+);

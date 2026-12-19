@@ -1,0 +1,12 @@
+body { font-family: system-ui, sans-serif; margin: 1rem; max-width: 60rem; }
+nav a { margin-right: .75rem; }
+nav a[aria-current='page'] { font-weight: bold; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #ddd; }
+input, select, button { font: inherit; padding: .35rem; margin: .25rem; }
+label { display: inline-block; }
+[role='alert'] { color: #b00020; margin: .5rem 0; }
+[aria-invalid='true'] { border-color: #b00020; }
+.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center; }
+.dialog { background: #fff; padding: 1rem; border-radius: .5rem; max-width: 90vw; }

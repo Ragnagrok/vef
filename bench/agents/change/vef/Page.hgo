@@ -1,0 +1,362 @@
+-- The page. A test cannot import Main, so it is in a module of its own.
+module Page where
+
+import Data.Json (FromJson, ToJson, decode, encode)
+import Data.List (sortOn)
+import Data.Ord (Down (..))
+import qualified Data.String as S
+import Data.Time (format, getCurrentTime, local)
+import Prelude hiding (div, for_, span)
+import Vef
+import Vef.Event (key)
+import Vef.Html
+import Vef.Http (Error (..), request)
+import Vef.Url
+
+data Tool = Tool {id :: Int, name :: String, category :: String, borrower :: Maybe String, due :: Maybe String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Failure = Failure {error :: String}
+  deriving (FromJson)
+
+data NewTool = NewTool {name :: String, category :: String}
+  deriving (ToJson)
+
+data Lending = Lending {borrower :: String, due :: String}
+  deriving (ToJson)
+
+data Route = List | One Int | New
+  deriving (Eq, Show)
+
+to :: Route -> Url
+to = \case
+  List -> at []
+  One n -> at ["tools", show n]
+  New -> at ["new"]
+
+from :: Url -> Maybe Route
+from url = case url.path of
+  [] -> Just List
+  ["tools", n] -> One <$> read n
+  ["new"] -> Just New
+  _ -> Nothing
+
+data Loading = Waiting | Failed | Here [Tool]
+
+data Model = Model
+  { route :: Maybe Route
+  , tools :: Loading
+  , today :: String
+  , q :: String
+  , cat :: String
+  , avail :: Bool
+  , column :: String
+  , ascending :: Bool
+  , borrowerText :: String
+  , dueText :: String
+  , borrowerWrong :: Maybe String
+  , dueWrong :: Maybe String
+  , nameText :: String
+  , newCat :: String
+  , nameWrong :: Maybe String
+  , problem :: Maybe String
+  , busy :: Bool
+  , dialog :: Bool
+  }
+
+data Msg
+  = Moved Url
+  | Today String
+  | Got (Either Error [Tool])
+  | Again
+  | Search String
+  | Filter String
+  | Only Bool
+  | SortBy String
+  | Borrower String
+  | Due String
+  | Lend Int
+  | Lent (Either Error Tool)
+  | Return Tool
+  | Returned Tool (Either Error Tool)
+  | Ask
+  | Cancel
+  | Key String
+  | Delete Int
+  | Deleted (Either Error String)
+  | NameText String
+  | NewCat String
+  | Add
+  | Added (Either Error Tool)
+
+page' :: Pages Model Msg
+page' = Pages {start, update, subscriptions, title, view, moved = Moved}
+
+start :: Url -> (Model, [Cmd Msg])
+start url = (reading url (Model {route = Nothing, tools = Waiting, today = "", q = "", cat = "", avail = False, column = "name", ascending = True, borrowerText = "", dueText = "", borrowerWrong = Nothing, dueWrong = Nothing, nameText = "", newCat = "hand", nameWrong = Nothing, problem = Nothing, busy = False, dialog = False}), [load, perform (Today . format "2006-01-02" . local <$> getCurrentTime)])
+
+-- What the address says: where, and what is searched for.
+reading :: Url -> Model -> Model
+reading url model = model
+  { route = from url
+  , q = param "q" url
+  , cat = param "category" url
+  , avail = param "available" url == "1"
+  , borrowerText = ""
+  , dueText = ""
+  , borrowerWrong = Nothing
+  , dueWrong = Nothing
+  , nameText = ""
+  , newCat = "hand"
+  , nameWrong = Nothing
+  , problem = Nothing
+  , busy = False
+  , dialog = False
+  }
+
+load :: Cmd Msg
+load = perform (Got <$> sendJson "GET" "/api/tools" "")
+
+sendJson :: FromJson a => String -> String -> String -> IO (Either Error a)
+sendJson method url body = do
+  r <- request method url (if body == "" then "" else "application/json") body
+  pure (r >>= \s -> either (Left . BadBody) Right (decode s))
+
+listAddress :: String -> String -> Bool -> Url
+listAddress q c a = at [] |> withParam "q" q |> withParam "category" c |> withParam "available" (if a then "1" else "")
+
+said :: Error -> String
+said = \case
+  BadStatus _ body -> case decode body of
+    Right f -> if f.error == "" then none else f.error
+    Left _ -> none
+  _ -> none
+  where none = "The server does not answer"
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update msg model = case msg of
+  Moved url -> (reading url model, [])
+  Today d -> (model {today = d}, [])
+  Got (Left _) -> (model {tools = Failed}, [])
+  Got (Right ts) -> (model {tools = Here ts}, [])
+  Again -> (model {tools = Waiting}, [load])
+  Search s -> (model {q = s}, [goToInstead (listAddress s model.cat model.avail)])
+  Filter c -> (model {cat = c}, [goToInstead (listAddress model.q c model.avail)])
+  Only b -> (model {avail = b}, [goToInstead (listAddress model.q model.cat b)])
+  SortBy c
+    | model.column == c -> (model {ascending = not model.ascending}, [])
+    | otherwise -> (model {column = c, ascending = True}, [])
+  Borrower s -> (model {borrowerText = s}, [])
+  Due s -> (model {dueText = s}, [])
+  Lend n
+    | bad -> (model {borrowerWrong = wb, dueWrong = wd, problem = Nothing}, [focus (if wb /= Nothing then "borrower" else "due")])
+    | otherwise -> (model {borrowerWrong = Nothing, dueWrong = Nothing, problem = Nothing, busy = True}, [perform (Lent <$> sendJson "POST" ("/api/tools/" ++ show n ++ "/lend") (encode Lending {borrower = model.borrowerText, due = model.dueText}))])
+    where
+      wb = if S.strip model.borrowerText == "" then Just "Say who borrows it" else Nothing
+      wd
+        | model.dueText == "" = Just "Say when it is due"
+        | model.dueText < model.today = Just "The date is in the past"
+        | otherwise = Nothing
+      bad = wb /= Nothing || wd /= Nothing
+  Lent (Left e) -> (model {busy = False, problem = Just (said e)}, [])
+  Lent (Right t) -> (model {busy = False, problem = Nothing, borrowerText = "", dueText = "", tools = swap t model.tools}, [])
+  Return t -> (model {busy = True, problem = Nothing, tools = swap t {borrower = Nothing, due = Nothing} model.tools}, [perform (Returned t <$> sendJson "POST" ("/api/tools/" ++ show t.id ++ "/return") "")])
+  Returned _ (Right t) -> (model {busy = False, tools = swap t model.tools}, [])
+  Returned t (Left e) -> (model {busy = False, problem = Just (said e), tools = swap t model.tools}, [])
+  Ask -> (model {dialog = True, problem = Nothing}, [focus "cancel"])
+  Cancel -> (model {dialog = False}, [focus "delete"])
+  Key k
+    | k == "Escape" && model.dialog -> (model {dialog = False}, [focus "delete"])
+    | otherwise -> (model, [])
+  Delete n -> (model {busy = True, problem = Nothing}, [perform (Deleted <$> remove n)])
+  Deleted (Left e) -> (model {busy = False, dialog = False, problem = Just (said e)}, [focus "delete"])
+  Deleted (Right _) -> (model {busy = False, dialog = False, tools = gone model.route model.tools}, [goTo (to List)])
+  NameText s -> (model {nameText = s}, [])
+  NewCat c -> (model {newCat = c}, [])
+  Add
+    | S.strip model.nameText == "" -> (model {nameWrong = Just "Give it a name", problem = Nothing}, [focus "name"])
+    | otherwise -> (model {nameWrong = Nothing, problem = Nothing, busy = True}, [perform (Added <$> sendJson "POST" "/api/tools" (encode NewTool {name = model.nameText, category = model.newCat}))])
+  Added (Left e) -> (model {busy = False, problem = Just (said e)}, [focus "name"])
+  Added (Right t) -> (model {busy = False, tools = append t model.tools}, [goTo (to (One t.id))])
+
+remove :: Int -> IO (Either Error String)
+remove n = request "DELETE" ("/api/tools/" ++ show n) "" ""
+
+swap :: Tool -> Loading -> Loading
+swap t = \case
+  Here ts -> Here (map (\x -> if x.id == t.id then t else x) ts)
+  other -> other
+
+append :: Tool -> Loading -> Loading
+append t = \case
+  Here ts | not (any (\x -> x.id == t.id) ts) -> Here (ts ++ [t])
+  other -> other
+
+gone :: Maybe Route -> Loading -> Loading
+gone route = \case
+  Here ts | Just (One n) <- route -> Here (filter (\x -> x.id /= n) ts)
+  other -> other
+
+subscriptions :: Model -> [Sub Msg]
+subscriptions model = [onKeyDown (Key . key) | model.dialog]
+
+find' :: Int -> Loading -> Maybe Tool
+find' n = \case
+  Here ts -> find (\t -> t.id == n) ts
+  _ -> Nothing
+
+title :: Model -> String
+title model = case model.route of
+  Just List -> "Tools"
+  Just New -> "Add a tool"
+  Just (One n) -> case model.tools of
+    Here _ -> maybe "Not found" (.name) (find' n model.tools)
+    _ -> "Tools"
+  Nothing -> "Not found"
+
+categoryName :: String -> String
+categoryName = \case
+  "hand" -> "Hand tools"
+  "power" -> "Power tools"
+  "garden" -> "Garden"
+  other -> other
+
+statusOf :: String -> Tool -> String
+statusOf today t = case (t.borrower, t.due) of
+  (Just who, Just d)
+    | d < today -> "Overdue: " ++ who ++ ", since " ++ d
+    | otherwise -> "Lent to " ++ who ++ " until " ++ d
+  (Just who, Nothing) -> "Lent to " ++ who
+  _ -> "Available"
+
+view :: Model -> Html Msg
+view model =
+  div []
+    [ nav [] [link (to List) (here (model.route == Just List)) [text "Tools"], text " ", link (to New) (here (model.route == Just New)) [text "Add a tool"]]
+    , case model.route of
+        Nothing -> nowhere
+        Just New -> viewNew model
+        Just r -> case model.tools of
+          Waiting -> loading
+          Failed -> div [role "alert"] [text "The tools could not be loaded", button [type_ "button", onClick Again] [text "Try again"]]
+          Here ts
+            | model.today == "" -> loading
+            | otherwise -> case r of
+                One n -> maybe nowhere (viewOne model) (find' n model.tools)
+                _ -> viewList model ts
+    ]
+  where
+    here on = [aria "current" "page" | on]
+    loading = p [role "status"] [text "Loading…"]
+
+nowhere :: Html Msg
+nowhere = main_ [] [h1 [] [text "Not found"]]
+
+alertOf :: Model -> Html Msg
+alertOf model = case model.problem of
+  Just why -> p [role "alert"] [text why]
+  Nothing -> text ""
+
+wrongOf :: String -> Maybe String -> [Attribute Msg]
+wrongOf i e = [a | Just _ <- [e], a <- [aria "invalid" "true", aria "describedby" i]]
+
+messageOf :: String -> Maybe String -> [Html Msg]
+messageOf i e = [p [id_ i] [text why] | Just why <- [e]]
+
+viewList :: Model -> [Tool] -> Html Msg
+viewList model ts =
+  main_ []
+    [ h1 [] [text "Tools"]
+    , div []
+        [ label [for_ "search"] [text "Search"]
+        , input [id_ "search", type_ "search", value model.q, onInput Search] []
+        , label [for_ "category"] [text "Category"]
+        , select [id_ "category", value model.cat, onInput Filter]
+            [ option [attribute "value" ""] [text "All"]
+            , option [attribute "value" "hand"] [text "Hand tools"]
+            , option [attribute "value" "power"] [text "Power tools"]
+            , option [attribute "value" "garden"] [text "Garden"]
+            ]
+        , input [id_ "available", type_ "checkbox", checked model.avail, onCheck Only] []
+        , label [for_ "available"] [text "Only available"]
+        ]
+    , p [role "status"] [text count]
+    , table []
+        [ thead [] [tr []
+            [ th (sorted "name") [button [type_ "button", onClick (SortBy "name")] [text "Name"]]
+            , th (sorted "category") [button [type_ "button", onClick (SortBy "category")] [text "Category"]]
+            , th [] [text "Status"]
+            ]]
+        , tbody [] [tr [keyed (show t.id)] [td [] [link (to (One t.id)) [] [text t.name]], td [] [text (categoryName t.category)], td [] [text (statusOf model.today t)]] | t <- shownTools]
+        ]
+    ]
+  where
+    needle = S.toLower (S.strip model.q)
+    matches t = needle == "" || S.isInfixOf needle (S.toLower t.name) || S.isInfixOf needle (S.toLower (fromMaybe "" t.borrower))
+    kept = [t | t <- ts, matches t, model.cat == "" || t.category == model.cat, not model.avail || t.borrower == Nothing]
+    byName = sortOn (\t -> (S.toLower t.name, t.id)) kept
+    shownTools
+      | model.column == "name" = if model.ascending then byName else reverse byName
+      | model.ascending = sortOn (\t -> (t.category, S.toLower t.name, t.id)) kept
+      | otherwise = sortOn (\t -> (Down t.category, S.toLower t.name, t.id)) kept
+    count = case length kept of
+      0 -> "No tools match"
+      1 -> "1 tool"
+      n -> show n ++ " tools"
+    sorted c = [aria "sort" (if model.ascending then "ascending" else "descending") | model.column == c]
+
+viewOne :: Model -> Tool -> Html Msg
+viewOne model t =
+  div []
+    [ main_ (if model.dialog then [aria "hidden" "true", attribute "inert" ""] else [])
+        ([ h1 [] [text t.name]
+         , p [] [text (categoryName t.category)]
+         , p [] [text (statusOf model.today t)]
+         ]
+           ++ (case t.borrower of
+                 Nothing -> [lendForm model t]
+                 Just _ -> [button [type_ "button", disabled model.busy, onClick (Return t)] [text "Return"]])
+           ++ [button [id_ "delete", type_ "button", onClick Ask] [text "Delete"], alertOf model])
+    , if model.dialog then dialogFor model t else text ""
+    ]
+
+lendForm :: Model -> Tool -> Html Msg
+lendForm model t =
+  form [onSubmit (Lend t.id)]
+    ([ label [for_ "borrower"] [text "Borrower"]
+     , input ([id_ "borrower", type_ "text", value model.borrowerText, onInput Borrower] ++ wrongOf "borrower-error" model.borrowerWrong) []
+     ]
+       ++ messageOf "borrower-error" model.borrowerWrong
+       ++ [ label [for_ "due"] [text "Due date"]
+          , input ([id_ "due", type_ "date", value model.dueText, onInput Due] ++ wrongOf "due-error" model.dueWrong) []
+          ]
+       ++ messageOf "due-error" model.dueWrong
+       ++ [button [type_ "submit", disabled model.busy] [text "Lend"]])
+
+dialogFor :: Model -> Tool -> Html Msg
+dialogFor model t =
+  div [role "dialog", aria "modal" "true", aria "label" ("Delete " ++ t.name ++ "?")]
+    [ p [] [text "This cannot be undone."]
+    , button [id_ "confirm", type_ "button", disabled model.busy, onClick (Delete t.id)] [text "Delete it"]
+    , button [id_ "cancel", type_ "button", onClick Cancel] [text "Cancel"]
+    ]
+
+viewNew :: Model -> Html Msg
+viewNew model =
+  main_ []
+    [ h1 [] [text "Add a tool"]
+    , form [onSubmit Add]
+        ([ label [for_ "name"] [text "Name"]
+         , input ([id_ "name", type_ "text", value model.nameText, onInput NameText] ++ wrongOf "name-error" model.nameWrong) []
+         ]
+           ++ messageOf "name-error" model.nameWrong
+           ++ [ label [for_ "new-category"] [text "Category"]
+              , select [id_ "new-category", value model.newCat, onInput NewCat]
+                  [ option [attribute "value" "hand"] [text "Hand tools"]
+                  , option [attribute "value" "power"] [text "Power tools"]
+                  , option [attribute "value" "garden"] [text "Garden"]
+                  ]
+              , button [type_ "submit", disabled model.busy] [text "Add"]
+              ])
+    , alertOf model
+    ]

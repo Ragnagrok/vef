@@ -28,5 +28,24 @@ The tokens are those of the agent's whole context at the end.
   library in another module than `AGENTS.md` said, the focus read too soon in a test. Mended, the third
   and fourth runs met no error in the page, but for the test.
 
-Two runs of each say how big the differences are, not more. What is not measured is what comes later: a
-change to a page that somebody else wrote, where what the types catch should count for more.
+Two runs of each say how big the differences are, not more.
+
+## A change to somebody else's page
+
+In [change](change), an agent gets a page that another wrote, in React or in Vef, that does what SPEC.md says, and
+[CHANGES.md](change/CHANGES.md), six things it has to do too: a state more that a tool can have, names that
+can be changed, a page of people, a filter, an undo. `old.mjs` tries the 32 things of before and `new.mjs` 21 new
+ones. With Claude Opus 5.5 at high effort, two runs of each:
+
+| | Right, of 32 and of 21 | Context at the end | Turns | Cost | Seconds |
+| --- | --- | --- | --- | --- | --- |
+| React | all, all | 95k, 95k | 6 | 275k | 219, 220 |
+| Vef | all, all | 133k, 135k | 9 | 367k | 226, 259 |
+| Vef, after | all, all | 103k, 123k | 11 | 375k | 266, 274 |
+
+The cost is what [cost.py](cost.py) counts, in tokens of input. "After" is with every name of Vef, and what
+happens in what order, in `AGENTS.md`.
+
+- **What the types catch did not show.** With Opus 5.5 nobody broke anything, in either.
+- **A page with every name took a third off what is read,** from 64k tokens to 43k, **and nothing off the cost,** since the
+  two runs took more turns. One of them read Vef's sources all the same, to be sure of the order of things.

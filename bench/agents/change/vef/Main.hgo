@@ -1,0 +1,7 @@
+module Main where
+
+import Page
+import Vef
+
+main :: IO ()
+main = pages page'
