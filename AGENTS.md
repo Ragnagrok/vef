@@ -282,4 +282,6 @@ addsANote = ioProperty $ do
 
 `write` leaves a field with a text, `pick` chooses the option of a select, `press` is a key; `valueOf`,
 `isChecked`, `attributeOf "aria-invalid"`, `titleOf s`, `addressOf s` and `focusOf s` (an id) say how the page is.
+Each action waits for the commands that it began, so what is read after it is with their answers: what the page says
+before one is tested with `update`, `view` and `has`, or `texts`, which take any `Html`.
 What is not found is an error that says what the page has. `asText page` is all its text.
