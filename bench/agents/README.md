@@ -42,10 +42,22 @@ ones. With Claude Opus 5.5 at high effort, two runs of each:
 | React | all, all | 95k, 95k | 6 | 275k | 219, 220 |
 | Vef | all, all | 133k, 135k | 9 | 367k | 226, 259 |
 | Vef, after | all, all | 103k, 123k | 11 | 375k | 266, 274 |
+| Vef, with `hago verify` | all, all | 106k, 106k | 7.5 | 326k | 275, 269 |
 
 The cost is what [cost.py](cost.py) counts, in tokens of input. "After" is with every name of Vef, and what
-happens in what order, in `AGENTS.md`.
+happens in what order, in `AGENTS.md`. The last one is with `hago verify` and `hago api`, the errors of every module at once,
+and nothing to hide from the Prelude.
 
-- **What the types catch did not show.** With Opus 5.5 nobody broke anything, in either.
+With the other models, at high effort too, also two runs of each, all of them right:
+
+| | Sonnet 5.5: turns | Cost | Haiku 5.5: turns | Cost |
+| --- | --- | --- | --- | --- |
+| React | 13.5 | 385k | 14 | 599k |
+| Vef | 12 | 365k | 13 | 619k |
+
+The cost is of one model's tokens, and those of another have another price: compare inside a column.
+
+- **What the types catch did not show.** Nobody broke anything, in either, with any of the three models.
+- **With Sonnet and Haiku, Vef costs what React does.** With Opus it costs a fifth more.
 - **A page with every name took a third off what is read,** from 64k tokens to 43k, **and nothing off the cost,** since the
   two runs took more turns. One of them read Vef's sources all the same, to be sure of the order of things.
