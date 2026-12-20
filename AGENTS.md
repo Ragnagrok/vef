@@ -20,7 +20,8 @@ instead: believe its hint. Write the whole change and its tests, and then run it
 
 - **A `String` is not a list.** Take it with `Data.String` (`import qualified Data.String as S`):
   `S.strip`, `S.toLower`, `S.isInfixOf`, `S.splitOn`, `S.length`. `++`, `==`, `show`, `words`, `lines`
-  and `unwords` are in the Prelude. `unpack` and `pack` go to `[Char]` and back.
+  and `unwords` are in the Prelude. `unpack` and `pack` go to `[Char]` and back; only a
+  text between quotes is a list where one is expected, as in ``c `elem` "aeiou"``.
 - **Imports are few, as in Haskell:** `sortOn`, `sortBy`, `nub`, `partition` and `intercalate` are in
   `Data.List`; `isJust`, `mapMaybe` and `catMaybes` in `Data.Maybe`; `when` and `unless` in
   `Control.Monad`. An error for one that is missing says the import to write.
