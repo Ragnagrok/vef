@@ -15,7 +15,7 @@ instance Num Vec3 where
   a - b = Vec3 (a.x - b.x) (a.y - b.y) (a.z - b.z)
   a * b = Vec3 (a.x * b.x) (a.y * b.y) (a.z * b.z)
   negate a = Vec3 (negate a.x) (negate a.y) (negate a.z)
-  fromInteger n = let a = fromInteger n in Vec3 a a a
+  fromInt n = let a = fromInt n in Vec3 a a a
 
 scale :: Double -> Vec3 -> Vec3
 scale n a = Vec3 (n * a.x) (n * a.y) (n * a.z)
