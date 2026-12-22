@@ -61,3 +61,25 @@ The cost is of one model's tokens, and those of another have another price: comp
 - **With Sonnet and Haiku, Vef costs what React does.** With Opus it costs a fifth more.
 - **A page with every name took a third off what is read,** from 64k tokens to 43k, **and nothing off the cost,** since the
   two runs took more turns. One of them read Vef's sources all the same, to be sure of the order of things.
+
+## Three sessions, a page that grows
+
+The same page as a chain, as the shop of Hago's `bench/agents/long` is: an agent writes SPEC.md from a page that only says
+"Tools", the next one does [change/CHANGES.md](change/CHANGES.md) on the code that the first left, and a third does
+[chain/CHANGES-3.md](chain/CHANGES-3.md): pages of ten in the list, extending a loan a week, and each tool's history, with
+its API in [chain/s3/server.mjs](chain/s3/server.mjs). Each session is judged with its checks and those of the ones before:
+`judge.mjs`, then `change/old.mjs` and `change/new.mjs`, then those two and [chain/s3/new3.mjs](chain/s3/new3.mjs), on the
+last session's server. The starting directories are in [chain](chain), with `TASK.md` from `task-1.md` and `task-n.md`.
+Opus 5.5 at high effort, two chains of each, on 2026-12-22:
+
+| | Session 1 | 2 | 3 | All | Turns | Minutes a chain |
+| --- | --- | --- | --- | --- | --- | --- |
+| React | 364, 347 | 428, 503 | 382, 392 | 1,208 | 51 | 14.6 |
+| Vef | 716, 457 | 412, 565 | 503, 444 | 1,549 | 63 | 20.2 |
+
+The cost is what [cost.py](cost.py) counts, in thousands. All sixteen sessions were right in all their checks, 32, then 53,
+then 69. Vef costs 1.28 times React over the chain; most of it is the first session, where one run took 27 turns, and in the
+second the two cost the same. Over the chain the React runs thought 24k and the Vef runs 41k; they wrote 63k and 65k.
+
+A check of the third session asked for the sort button by its exact name, "Name", and the React pages show the order with a
+"▲" that CSS adds, which is part of the name: the check was mended to ask as `judge.mjs` does, and that is the result above.

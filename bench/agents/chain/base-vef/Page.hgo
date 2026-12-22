@@ -1,0 +1,22 @@
+-- The tool library's page.
+module Page (Model, Msg, tools) where
+
+import Vef
+import Vef.Html
+import Vef.Url (Url)
+
+type Model = ()
+
+data Msg = Moved Url
+
+tools :: Pages Model Msg
+tools = Pages {start, update, subscriptions = const [], title = const "Tools", view, moved = Moved}
+
+start :: Url -> (Model, [Cmd Msg])
+start _ = ((), [])
+
+update :: Msg -> Model -> (Model, [Cmd Msg])
+update (Moved _) model = (model, [])
+
+view :: Model -> Html Msg
+view _ = main_ [] [h1 [] [text "Tools"]]

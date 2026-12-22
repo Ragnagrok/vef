@@ -1,0 +1,11 @@
+module PageTest (saysWhatItIs) where
+
+import Page
+import Test.QuickCheck
+import Vef.Test
+
+saysWhatItIs :: Property
+saysWhatItIs = ioProperty $ do
+  s <- open tools "/"
+  page <- shown s
+  pure (texts (role "heading") page === ["Tools"])
