@@ -1,6 +1,6 @@
 // Makes the changes that page.go writes down. It is the body of a function of
 // the element where the program is shown, and gives the one that is called.
-const root = arguments[0], names = [];
+const root = arguments[0], paint = arguments[1], names = [];
 let nodes = [root];
 // ack is the last thing a server heard of, if one sends these: a field that
 // was written in since (live.js) keeps what it has
@@ -38,6 +38,7 @@ return (buffer, count, text, last, ack = Infinity) => {
       case 13: nodes[ops[i++]].childNodes[ops[i++]].remove(); break;
       case 14: nodes[ops[i++]].insertBefore(nodes[ops[i++]], nodes[ops[i++]]); break;
       case 15: names.push(read(ops[i++])); break;
+      case 16: paint(nodes[ops[i++]]); break; // of a server's: the next of what the message paints
     }
   }
   if (last) nodes = [root];

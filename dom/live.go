@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -27,6 +28,9 @@ type place struct {
 	listeners map[string]func(Value, []Int, bool)
 	told      func(Value)
 	again     func()
+	prevents  []func(Value) bool // of the subscription that is beginning
+	paints    []*Painting        // of the canvases, in the order of their opPaint
+	given     map[any]int        // what the browser has to paint with
 
 	// what follows is under out, which is never held for long
 	out     sync.Mutex
@@ -37,9 +41,13 @@ type place struct {
 	sent    []string      // the last messages, for a browser that comes back
 	count   int           // how many there have been
 	closed  bool
-	working int
-	frames  []func()      // what is to be done in the next frame, the one that is being done first
-	quiet   chan struct{} // closed when no command is working
+	working int // the commands that have not ended, and how many wait for the browser
+	waiting int
+	frames  []func()            // what is to be done in the next frame, the one that is being done first
+	quiet   chan struct{}       // closed when no command is working
+	asked   map[int]chan answer // what the browser was asked, by its number
+	asks    int
+	ended   chan struct{} // closed with the page
 	streams int
 	left    time.Time // when the last stream ended, or the page was made
 	title   string    // what it was last told
@@ -53,18 +61,20 @@ type subscription struct {
 
 // message is what the browser is to do since the last one.
 type message struct {
-	Number int      `json:"n"`
-	Ops    []int32  `json:"ops,omitempty"`
-	Text   string   `json:"text,omitempty"`
-	Heard  int      `json:"heard,omitempty"`
-	Title  *string  `json:"title,omitempty"`
-	Listen []string `json:"listen,omitempty"`
-	On     [][]any  `json:"on,omitempty"`
-	Off    []int    `json:"off,omitempty"`
-	Go     [][]any  `json:"go,omitempty"`
-	Arrive bool     `json:"arrive,omitempty"`
-	Focus  string   `json:"focus,omitempty"`
-	Failed bool     `json:"failed,omitempty"`
+	Number int       `json:"n"`
+	Ops    []int32   `json:"ops,omitempty"`
+	Text   string    `json:"text,omitempty"`
+	Heard  int       `json:"heard,omitempty"`
+	Title  *string   `json:"title,omitempty"`
+	Listen []string  `json:"listen,omitempty"`
+	On     [][]any   `json:"on,omitempty"`
+	Off    []int     `json:"off,omitempty"`
+	Go     [][]any   `json:"go,omitempty"`
+	Arrive bool      `json:"arrive,omitempty"`
+	Focus  string    `json:"focus,omitempty"`
+	Ask    [][]any   `json:"ask,omitempty"`
+	Paint  [][][]any `json:"paint,omitempty"`
+	Failed bool      `json:"failed,omitempty"`
 	some   bool
 }
 
@@ -79,6 +89,9 @@ func Live(live bool, address string) *Page {
 	p.ready = make(chan struct{}, 1)
 	p.quiet = make(chan struct{})
 	close(p.quiet)
+	p.asked = map[int]chan answer{}
+	p.ended = make(chan struct{})
+	p.given = map[any]int{}
 	p.left = time.Now()
 	return p
 }
@@ -169,8 +182,118 @@ func (p *Page) Idle() float64 {
 func (p *Page) Close() {
 	p.out.Lock()
 	defer p.out.Unlock()
+	if !p.closed {
+		close(p.ended)
+	}
 	p.closed = true
 	p.wake()
+}
+
+// --- what the program asks the browser ---
+
+type answer struct {
+	v   any
+	err error
+}
+
+type pageKey struct{}
+
+// Context is that of the commands of a page, by which what asks the browser
+// something knows which one.
+func (p *Page) Context() context.Context {
+	return context.WithValue(context.Background(), pageKey{}, p)
+}
+
+func pageOf(ctx context.Context) *Page {
+	p, _ := ctx.Value(pageKey{}).(*Page)
+	return p
+}
+
+var errGone = errors.New("the page was closed")
+
+// ask waits for what the browser answers, which goes on until the page is
+// closed: one that has no network now may come back.
+func (p *Page) ask(ctx context.Context, what string, args ...any) (any, error) {
+	if p == nil || !p.live {
+		needsBrowser()
+	}
+	c := make(chan answer, 1)
+	p.out.Lock()
+	p.asks++
+	id := p.asks
+	p.asked[id] = c
+	p.waits(1)
+	p.out.Unlock()
+	defer func() {
+		p.out.Lock()
+		delete(p.asked, id)
+		p.waits(-1)
+		p.out.Unlock()
+	}()
+	p.say(func(m *message) { m.Ask = append(m.Ask, append([]any{id, what}, args...)) })
+	select {
+	case a := <-c:
+		return a.v, a.err
+	case <-p.ended:
+		return nil, errGone
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Answer is given what the browser answers: a value, or the bytes of a file.
+func (p *Page) Answer(id Int, body []byte) { p.answered(int(id), answer{body, nil}) }
+
+func (p *Page) answered(id int, a answer) {
+	p.out.Lock()
+	c := p.asked[id]
+	p.out.Unlock()
+	if c != nil {
+		select {
+		case c <- a:
+		default: // it was answered, and is told again
+		}
+	}
+}
+
+// --- what is painted in a canvas ---
+
+// Painting is what the browser is to do in a canvas, in order: each has a name
+// and what it takes, which who paints (package gl) and its script agree on.
+type Painting struct {
+	page *Page
+	do   [][]any
+}
+
+// PaintingOf is that of a canvas, which Real gave.
+func PaintingOf(canvas Value) *Painting {
+	p, ok := canvas.v.(*Painting)
+	if !ok {
+		needsBrowser()
+	}
+	return p
+}
+
+func (p *Painting) Do(what ...any) { p.do = append(p.do, what) }
+
+// Once is the number of something that is sent to the browser one time, with
+// what makes it there.
+func (p *Painting) Once(what any, make func(id int) []any) int {
+	id, ok := p.page.given[what]
+	if !ok {
+		id = len(p.page.given)
+		p.page.given[what] = id
+		p.Do(make(id)...)
+	}
+	return id
+}
+
+// Load asks the browser of a command's page for an image to paint with, and is
+// its number there.
+func Load(ctx context.Context, url string, pixels bool) (int, error) {
+	v, err := pageOf(ctx).ask(ctx, "image", url, pixels)
+	n, _ := v.(float64)
+	return int(n), err
 }
 
 // Working counts the commands that have not ended, and Quiet waits for there
@@ -178,13 +301,27 @@ func (p *Page) Close() {
 func (p *Page) Working(more Int) {
 	p.out.Lock()
 	defer p.out.Unlock()
-	was := p.working
+	was := p.working > p.waiting
 	p.working += int(more)
-	if was == 0 && p.working > 0 {
+	p.settled(was)
+}
+
+// settled is said that what is working, or waiting for the browser, changed:
+// one that waits for it is as one that ended, for a page that has to go to the
+// browser first.
+func (p *Page) settled(was bool) {
+	switch busy := p.working > p.waiting; {
+	case busy && !was:
 		p.quiet = make(chan struct{})
-	} else if was > 0 && p.working == 0 {
+	case !busy && was:
 		close(p.quiet)
 	}
+}
+
+func (p *Page) waits(more int) {
+	was := p.working > p.waiting
+	p.waiting += more
+	p.settled(was)
 }
 
 func (p *Page) Quiet(ms Int) bool {
@@ -210,9 +347,11 @@ func (p *Page) Forget() {
 	p.ops, p.nodes = nil, 1
 	p.text.Reset()
 	clear(p.names)
+	clear(p.given)
+	p.paints = nil
 	p.out.Lock()
 	defer p.out.Unlock()
-	p.message.Ops, p.message.Text = nil, ""
+	p.message.Ops, p.message.Text, p.message.Paint = nil, "", nil
 }
 
 func (p *Page) Flush() {
@@ -220,9 +359,12 @@ func (p *Page) Flush() {
 		p.say(func(m *message) {
 			m.Ops = append(m.Ops, p.ops...)
 			m.Text += p.text.String()
+			for _, painting := range p.paints {
+				m.Paint = append(m.Paint, painting.do)
+			}
 			m.Heard = p.heard
 		})
-		p.ops = p.ops[:0]
+		p.ops, p.paints = p.ops[:0], nil
 		p.text.Reset()
 	}
 	p.nodes = 1
@@ -231,8 +373,12 @@ func (p *Page) Flush() {
 // Draws says whether what paints a canvas is to be called.
 func (p *Page) Draws() bool { return p.place.live }
 
-func (p *Page) Real(Node) Value {
-	panic("a canvas is painted in the browser, and this page's program is in the server: it has to run in the browser (Vef's pages)")
+// Real is, of a canvas, where what is painted in it is written down.
+func (p *Page) Real(n Node) Value {
+	painting := &Painting{page: p}
+	p.ops = append(p.ops, opPaint, int32(n))
+	p.paints = append(p.paints, painting)
+	return Value{v: painting, page: p}
 }
 
 func (p *Page) Listen(event string, f func(Value, []Int, bool)) {
@@ -314,6 +460,9 @@ type event struct {
 	Move    string         `json:"m"`
 	Again   bool           `json:"again"`
 	Event   map[string]any `json:"e"`
+	Answer  int            `json:"a"`   // what was asked with this number is this value,
+	Value   any            `json:"v"`   // or could not be, and why; which with no number is
+	Bad     string         `json:"bad"` // something else that failed there
 }
 
 // Hear is given what happened, as JSON, with the number of the first. What was
@@ -346,16 +495,24 @@ func (p *Page) hear(number int, e event) {
 		}
 	case e.Move != "":
 		p.moved(e.Move)
+	case e.Answer > 0:
+		a := answer{v: e.Value}
+		if e.Bad != "" {
+			a.err = errors.New(e.Bad)
+		}
+		p.answered(e.Answer, a)
+	case e.Bad != "":
+		p.Failed(e.Bad)
 	case e.On > 0:
 		p.out.Lock()
 		s := p.on[e.On]
 		p.out.Unlock()
 		if s.f != nil {
-			s.f(Value{e.Event})
+			s.f(Value{e.Event, p})
 		}
 	default:
 		if f := p.listeners[e.Name]; f != nil {
-			f(Value{e.Event}, e.Path, e.Bubbles)
+			f(Value{e.Event, p}, e.Path, e.Bubbles)
 		}
 	}
 }
@@ -374,13 +531,90 @@ func (p *Page) On(of, event string, f func(Value)) Off {
 	id := p.nextOn
 	p.on[id] = subscription{of, event, f}
 	p.out.Unlock()
-	p.say(func(m *message) { m.On = append(m.On, []any{id, of, event}) })
+	on := []any{id, of, event}
+	if marks := p.marks(event); marks != nil {
+		on = append(on, marks)
+	}
+	p.say(func(m *message) { m.On = append(m.On, on) })
 	return Off{func() {
 		p.say(func(m *message) {
 			delete(p.on, id)
 			m.Off = append(m.Off, id)
 		})
 	}}
+}
+
+// Preventing says which of the events of what is heard next the browser is not
+// to do what it does by itself with, until Prevented.
+func (p *Page) Preventing(which func(Value) bool) { p.prevents = append(p.prevents, which) }
+func (p *Page) Prevented()                        { p.prevents = p.prevents[:len(p.prevents)-1] }
+
+// marks are the events that are prevented, as live.js names them: the browser
+// has to know before one happens, so which is asked now, for each key and each
+// button there is, with each of the keys that are held with another. A mark is
+// those (1 for Ctrl, 2 for Shift, 4 for Alt, 8 for Meta), or * for any, and the
+// key.
+func (p *Page) marks(event string) []string {
+	if len(p.prevents) == 0 {
+		return nil
+	}
+	keyboard := strings.HasPrefix(event, "key")
+	samples := []string{"", "0", "1", "2", "3", "4"}
+	if keyboard {
+		samples = keys()
+	}
+	marks, all := []string{}, true
+	for _, k := range samples {
+		var some []string
+		for held := range 16 {
+			e := map[string]any{"ctrlKey": held&1 != 0, "shiftKey": held&2 != 0, "altKey": held&4 != 0, "metaKey": held&8 != 0}
+			if keyboard {
+				e["key"], e["code"] = k, codeOf(k)
+			} else if k != "" {
+				e["button"] = float64(k[0] - '0')
+			}
+			for _, which := range p.prevents {
+				if which(Value{e, p}) {
+					some = append(some, fmt.Sprint(held, " ", k))
+					break
+				}
+			}
+		}
+		if len(some) == 16 {
+			some = []string{"* " + k}
+		} else {
+			all = false
+		}
+		marks = append(marks, some...)
+	}
+	if all {
+		return []string{"*"}
+	}
+	return marks
+}
+
+func keys() []string {
+	ks := strings.Fields("Enter Tab Backspace Delete Insert Escape ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown " +
+		"Shift Control Alt Meta CapsLock ContextMenu F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12")
+	for c := ' '; c <= '~'; c++ {
+		ks = append(ks, string(c))
+	}
+	return ks
+}
+
+// codeOf is the key where it is, for those that are in one place.
+func codeOf(key string) string {
+	switch c := key[0]; {
+	case len(key) > 1:
+		return key
+	case c == ' ':
+		return "Space"
+	case c >= '0' && c <= '9':
+		return "Digit" + key
+	case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z':
+		return "Key" + strings.ToUpper(key)
+	}
+	return ""
 }
 
 func (p *Page) NextFrame(f func()) {
@@ -413,7 +647,7 @@ func (p *Page) paint() {
 
 func (p *Page) Every(ms float64, f func(Value)) Off {
 	return p.ticking(time.Duration(ms*float64(time.Millisecond)), func(now time.Time, _ float64) {
-		f(Value{float64(now.UnixMilli())})
+		f(Value{v: float64(now.UnixMilli())})
 	})
 }
 
@@ -421,7 +655,7 @@ func (p *Page) Every(ms float64, f func(Value)) Off {
 func (p *Page) Frames(f func(Value)) Off { return p.Every(1000.0/30, f) }
 
 func (p *Page) Deltas(f func(Value)) Off {
-	return p.ticking(time.Second/30, func(_ time.Time, delta float64) { f(Value{delta}) })
+	return p.ticking(time.Second/30, func(_ time.Time, delta float64) { f(Value{v: delta}) })
 }
 
 func (p *Page) ticking(d time.Duration, f func(time.Time, float64)) Off {
@@ -474,7 +708,7 @@ func (p *Page) MoveNow(to string, instead bool) {
 func (p *Page) moved(to string) {
 	p.address = to
 	if p.told != nil {
-		p.told(Value{to})
+		p.told(Value{v: to})
 	}
 }
 
@@ -493,6 +727,12 @@ var liveSource string
 
 // Script is what a page whose program is in a server has.
 var Script = small("(()=>{\nconst editorOf=function(){\n" + editorSource + "};\nconst adopt=function(){\n" + adoptSource + "};\n" + liveSource + "})();\n")
+
+// Painter is what live.js brings when a page paints a canvas.
+var Painter = small(paintSource)
+
+//go:embed paint.js
+var paintSource string
 
 // small leaves out the comments that have a line of their own and the indents.
 func small(js string) string {

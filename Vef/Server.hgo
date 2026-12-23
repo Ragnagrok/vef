@@ -19,12 +19,15 @@
 --   live "/" blank (\r -> program (serverFor calls r))                      -- or only here
 --
 -- Which is better for a page, with what each takes, is in docs/site.md.
-module Vef.Server (rendered, live, blank, serverFor) where
+module Vef.Server (rendered, live, liveAmong, Among (..), blank, serverFor) where
 
 import Control.Concurrent
 import Control.Concurrent.Context (Context, currentContext)
 import Control.Exception (bracket_, finally, onException)
 import Control.Monad
+import Crypto.Hash (hmacSha256, sameHash)
+import Data.ByteString (ByteString)
+import Data.Encoding (hexDecode, hexEncode)
 import Data.Json (ToJson, encode)
 import qualified Data.Map as Map
 import qualified Data.String as S
@@ -55,9 +58,35 @@ rendered base fs program = do
 -- in a document (blank, or one's own with the same element). A page whose
 -- browser has gone is kept for a minute, in case it comes back.
 live :: String -> String -> (Request -> Pages model msg) -> IO [Route]
-live base document program = do
+live base document program = liveIn Nothing base document program
+
+-- One of several servers with the same pages, behind something that gives each
+-- request to any of them: the address where the others reach this one, and a
+-- secret that they all have, and nobody else.
+--
+--   liveAmong Among {own = "http://10.0.0.3:8080", secret} "/" blank program
+data Among = Among {own :: String, secret :: String}
+
+-- live, for several servers. A page goes on in the one that made it: what
+-- another is told of it goes there. Its name in the browser says which server
+-- that is, signed with the secret, so that nobody can have a server ask
+-- something of an address of theirs.
+liveAmong :: Among -> String -> String -> (Request -> Pages model msg) -> IO [Route]
+liveAmong among base document program = liveIn (Just among) base document program
+
+-- Where the page of a request is.
+data Place = Here Page | There String | Nowhere
+
+liveIn :: Maybe Among -> String -> String -> (Request -> Pages model msg) -> IO [Route]
+liveIn among base document program = do
   open <- newMVar Map.empty
-  let known r = Map.lookup (pathValue "id" r) <$> readMVar open
+  let whereIs r = do
+        let id = pathValue "id" r
+        here <- Map.lookup id <$> readMVar open
+        pure $ case (here, among >>= \a -> ownerOf a id) of
+          (Just page, _) -> Here page
+          (_, Just other) -> There (other ++ r.url)
+          _ -> Nowhere
 
       page r
         | isFile r = pure notFound
@@ -65,7 +94,7 @@ live base document program = do
           let p = program r
           (here, shown, _) <- begin True base r p {view = withPrevented . p.view}
           (model, html) <- shown.now `onException` shown.end
-          id <- goNewID
+          id <- maybe id named among <$> goNewID
           modifyMVar_ open (pure . Map.insert id here)
           void (forkIO (kept here >> shown.end >> modifyMVar_ open (pure . Map.delete id)))
           let script = "<script src=\"" ++ base ++ "_vef/live.js\" defer></script>"
@@ -76,9 +105,10 @@ live base document program = do
         idle <- goIdle here
         when (idle < 60) (kept here)
 
-      messages r = known r >>= \case
-        Nothing -> pure (events (\send -> send goReload))
-        Just here -> pure (events (\send -> bracket_ (goStream here 1) (goStream here (-1)) (sending here send (fromMaybe 0 (queryParam "after" r >>= read)))))
+      messages r = whereIs r >>= \case
+        Nowhere -> pure (events (\send -> send goReload))
+        There url -> pure (events (\send -> currentContext >>= \c -> goFollow c url send))
+        Here here -> pure (events (\send -> bracket_ (goStream here 1) (goStream here (-1)) (sending here send (fromMaybe 0 (queryParam "after" r >>= read)))))
 
       sending here send n = do
         context <- currentContext
@@ -88,15 +118,40 @@ live base document program = do
 
       told r
         | header "Content-Type" r /= Just "application/json" = pure (withStatus 415 (text "what happened is JSON"))
-        | otherwise = known r >>= \case
-          Nothing -> pure (withStatus 410 (text "this page is not here any more"))
-          Just here -> either (withStatus 400 . text) (const noContent) <$> goHear here r.body
+        | otherwise = heardBy r (\here -> either (withStatus 400 . text) (const noContent) <$> goHear here r.body)
+
+      -- a file that the program reads, by the number of what asked for it
+      given r
+        | header "Content-Type" r /= Just "application/octet-stream" = pure (withStatus 415 (text "a file is given as its bytes"))
+        | otherwise = heardBy r (\here -> noContent <$ goAnswer here (fromMaybe 0 (read (pathValue "ask" r))) (bodyBytes r))
+
+      heardBy r f = whereIs r >>= \case
+        Nowhere -> pure gone
+        There url -> do
+          c <- currentContext
+          status <- goPass c url (fromMaybe "" (header "Content-Type" r)) (bodyBytes r)
+          pure (if status == 410 then gone else withStatus status (text ""))
+        Here here -> f here
+
+      gone = withStatus 410 (text "this page is not here any more")
   pure
     [ route ("GET " ++ base ++ "{path...}") page
     , route ("GET " ++ base ++ "_vef/live.js") (\_ -> pure (withHeader "Content-Type" "text/javascript" (text goScript)))
+    , route ("GET " ++ base ++ "_vef/paint.js") (\_ -> pure (withHeader "Content-Type" "text/javascript" (text goPainter)))
     , route ("GET " ++ base ++ "_vef/{id}") messages
     , route ("POST " ++ base ++ "_vef/{id}") told
+    , route ("POST " ++ base ++ "_vef/{id}/{ask}") given
     ]
+
+-- The name of a page that one of several servers made, and who made one, if
+-- it was not this server.
+named :: Among -> String -> String
+named among id = let page = hexEncode among.own ++ "." ++ id in page ++ "." ++ hmacSha256 among.secret page
+
+ownerOf :: Among -> String -> Maybe String
+ownerOf among id = case S.splitOn "." id of
+  [owner, page, signed] | sameHash signed (hmacSha256 among.secret (owner ++ "." ++ page)), Right url <- hexDecode owner, url /= among.own -> Just url
+  _ -> Nothing
 
 -- A page with nothing but the program.
 blank :: String
@@ -144,4 +199,8 @@ foreign import go ".Quiet" goQuiet :: Page -> Int -> IO Bool
 foreign import go ".Idle()" goIdle :: Page -> IO Double
 foreign import go ".Stream" goStream :: Page -> Int -> IO ()
 foreign import go ".Next" goNext :: Page -> Context -> Int -> IO (Either String String)
+foreign import go "github.com/Ragnagrok/vef/dom.Painter" goPainter :: String
+foreign import go "github.com/Ragnagrok/vef/dom.Follow" goFollow :: Context -> String -> (String -> IO ()) -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.Pass" goPass :: Context -> String -> String -> ByteString -> IO Int
+foreign import go ".Answer" goAnswer :: Page -> Int -> ByteString -> IO ()
 foreign import go ".Hear" goHear :: Page -> String -> IO (Either String ())

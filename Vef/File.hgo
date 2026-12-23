@@ -1,5 +1,11 @@
 -- Files that the user gives the page. The browser gives no others.
+--
+-- In a page that runs in its server (Vef.Server) the file goes there when it is
+-- read, and one larger than the server takes (maxBody, 10 MB) is a Left.
 module Vef.File (File, name, mimeType, size, choose, chooseOne, readText, toUrl) where
+
+import Control.Concurrent.Context (Context)
+import Vef.Asking (asking)
 
 foreign import go type "github.com/Ragnagrok/vef/dom.JSFile" File
 
@@ -28,7 +34,7 @@ chooseOne types = goChoose False types >>= \case
 
 goChoose :: Bool -> [String] -> IO [File]
 goChoose many types = do
-  chosen <- goPick (joined types) many
+  chosen <- asking (\c -> goPick c (joined types) many)
   pure [goPicked chosen i | i <- [0 .. goPickedCount chosen - 1]]
   where
     joined = \case
@@ -37,7 +43,7 @@ goChoose many types = do
       t : ts -> t ++ "," ++ joined ts
 
 foreign import go type "github.com/Ragnagrok/vef/dom.Files" Files
-foreign import go "github.com/Ragnagrok/vef/dom.Choose" goPick :: String -> Bool -> IO Files
+foreign import go "github.com/Ragnagrok/vef/dom.Choose" goPick :: Context -> String -> Bool -> IO (Either String Files)
 foreign import go ".Len()" goPickedCount :: Files -> Int
 foreign import go ".At" goPicked :: Files -> Int -> File
 

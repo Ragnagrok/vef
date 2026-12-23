@@ -34,6 +34,7 @@ const (
 	opRemoveChild
 	opInsert
 	opName
+	opPaint
 )
 
 // Page is one that a program shows: the browser's, where the program is too

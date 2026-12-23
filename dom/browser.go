@@ -174,6 +174,12 @@ func (p *Page) Listen(event string, f func(Value, []Int, bool)) {
 
 func Prevent(e Value) { e.Call("preventDefault") }
 
+// Preventing and Prevented are for a page of a server, where it is late to
+// prevent something when it is heard.
+func (p *Page) Preventing(func(Value) bool) {}
+func (p *Page) Prevented()                  {}
+func (p *Page) Context() context.Context    { return context.Background() }
+
 // --- time and the window ---
 
 // Off ends what On, Every and Frames began.
@@ -268,8 +274,10 @@ func frames(f func(float64)) Off {
 	}}
 }
 
-func Width() float64  { return window.Get("innerWidth").Float() }
-func Height() float64 { return window.Get("innerHeight").Float() }
+// Window is the width and the height of the window.
+func Window(context.Context) ([]float64, error) {
+	return []float64{window.Get("innerWidth").Float(), window.Get("innerHeight").Float()}, nil
+}
 
 // Failed says on the page that the program failed, and why.
 func (p *Page) Failed(why string) {
@@ -387,7 +395,7 @@ func FileCount(e Value) Int      { return Int(len(eventFiles(e))) }
 func File(e Value, i Int) JSFile { return eventFiles(e)[i] }
 
 // Choose opens the browser's window to choose files, and waits for them.
-func Choose(accept string, many bool) Files {
+func Choose(_ context.Context, accept string, many bool) (Files, error) {
 	in := document.Call("createElement", "input")
 	in.Set("type", "file")
 	in.Set("accept", accept)
@@ -401,7 +409,7 @@ func Choose(accept string, many bool) Files {
 	})
 	in.Call("addEventListener", "change", g)
 	in.Call("click")
-	return <-chosen
+	return <-chosen, nil
 }
 
 func ReadText(f JSFile) (string, error) {

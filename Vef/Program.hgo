@@ -1,9 +1,10 @@
 -- A program running on a page: what Vef's page, pageWith and pages become, and
 -- what Vef.Server shows from a server. This is for who writes something as
 -- those; a program of one's own only needs Vef.
-module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goMoveNow, goHistoryBack, goFocus, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent) where
+module Vef.Program (Program (..), Cmd (..), Sub (..), Page, Off, Shown (..), run, inBrowser, goBrowser, goHere, goMove, goMoveNow, goHistoryBack, goFocus, goMoves, goLock, goUnlock, goOn, goEvery, goFrames, goDeltas, goPrevent, goPreventing, goPrevented) where
 
 import Control.Concurrent
+import Control.Concurrent.Context (Context, withContext)
 import Control.Exception (try)
 import Control.Monad
 import Data.IORef
@@ -80,7 +81,15 @@ run page goesOn p = do
     safely :: IO () -> IO ()
     safely action = do
       stopped <- readIORef failed
-      unless stopped (try action >>= either (\why -> writeIORef failed True >> goFailed page why) pure)
+      unless stopped $ try action >>= \case
+        Right () -> pure ()
+        -- of a page that was closed meanwhile, nobody has to know
+        Left why -> readIORef failed >>= \closed -> unless closed (writeIORef failed True >> goFailed page why)
+
+    -- in a server, what asks the browser something finds which one it is by
+    -- the context of its thread
+    ofPage :: IO () -> IO ()
+    ofPage action = if goIsServer page then goContext page >>= \c -> withContext c action else action
 
     -- in a server several things happen at once; what the page tells comes
     -- one at a time already
@@ -100,7 +109,7 @@ run page goesOn p = do
       Now io -> io page
       Cmd io -> do
         goWorking page 1
-        void (forkIO (safely (io page >>= mapM_ (alone . send)) >> goWorking page (-1)))
+        void (forkIO (ofPage (safely (io page >>= mapM_ (alone . send))) >> goWorking page (-1)))
 
     paint = do
       isLate <- readIORef late
@@ -311,6 +320,9 @@ foreign import go ".Flush()" goFlush :: Page -> IO ()
 foreign import go ".Real" goReal :: Page -> Node -> IO Canvas
 foreign import go ".Listen" goListen :: Page -> String -> (Event -> Vector Int -> Bool -> IO ()) -> IO ()
 foreign import go "github.com/Ragnagrok/vef/dom.Prevent" goPrevent :: Event -> IO ()
+foreign import go ".Preventing" goPreventing :: Page -> (Event -> Bool) -> IO ()
+foreign import go ".Prevented()" goPrevented :: Page -> IO ()
+foreign import go ".Context()" goContext :: Page -> IO Context
 foreign import go ".NextFrame" goNextFrame :: Page -> IO () -> IO ()
 foreign import go ".On" goOn :: Page -> String -> String -> (Event -> IO ()) -> IO Off
 foreign import go ".Every" goEvery :: Page -> Double -> (Event -> IO ()) -> IO Off

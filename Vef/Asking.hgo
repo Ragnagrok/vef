@@ -1,0 +1,10 @@
+-- What a command asks the browser, for Vef's own modules. In a page that runs in
+-- its server (Vef.Server) the browser is somewhere else, and the context of the
+-- command says which one it is.
+module Vef.Asking (asking) where
+
+import Control.Concurrent.Context (Context, currentContext)
+
+-- If the page was closed meanwhile, the command ends there.
+asking :: (Context -> IO (Either String a)) -> IO a
+asking ask = currentContext >>= ask >>= either error pure

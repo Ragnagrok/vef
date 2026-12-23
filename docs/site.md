@@ -167,7 +167,7 @@ rendered "/" (directory "web") (\r -> program (serverFor calls r))      -- its s
 in the browser, and in the server a function, with the same types and the same permissions.
 
 `live`, in place of `rendered`, has the program go on in the server. The browser gets the page and
-2 KB of JavaScript, which tells the server what happens and makes the changes that come back.
+3 KB of JavaScript, which tells the server what happens and makes the changes that come back.
 
 Which of the three is better depends on the page. [`apps/shop`](https://github.com/Ragnagrok/vef/tree/main/apps/shop)
 is one program with the orders of a shop, a form and a board whose cards are dragged, and runs in any of
@@ -186,6 +186,15 @@ them. On a phone's network, 150 ms away, and with its processor:
 So `live` is for what is mostly asking the server: what an office uses, a form, a list with its search.
 `rendered` is for a page that answers to each key or to the mouse, or that has to go on with no network.
 What is written in a field is never late: the browser shows it at once in the three.
+
+A `live` page can use files, `Vef.WebGL` and the size of the window as the others do. With several
+servers behind one address, each says where the others reach it, and they share a secret:
+
+```haskell
+liveAmong Among {own = "http://10.0.0.3:8080", secret} "/" blank (\r -> program (serverFor calls r))
+```
+
+A page goes on in the server that made it, and the others pass on to it what they are told of it.
 
 ## What others change
 

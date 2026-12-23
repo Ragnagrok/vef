@@ -70,7 +70,9 @@ if [ -d node_modules/playwright ]; then
     server=$!
     trap 'kill $server 2>/dev/null; rm -rf "$tmp"' EXIT
     for _ in $(seq 100); do grep -q serving "$tmp/server.log" && break; sleep 0.1; done
-    node "$test" "$(sed -n 's/^serving on //p' "$tmp/server.log")"
+    # with the addresses of two that know of each other, if it says them
+    # shellcheck disable=SC2046
+    node "$test" "$(sed -n 's/^serving on //p' "$tmp/server.log")" $(sed -n 's/^two on //p' "$tmp/server.log")
     kill "$server"
   }
   # run by the browser, from nothing and from what the server made, and by the

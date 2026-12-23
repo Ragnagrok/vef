@@ -3,6 +3,7 @@
 package gl
 
 import (
+	"context"
 	"errors"
 	"syscall/js"
 	"unsafe"
@@ -175,7 +176,7 @@ type Texture struct {
 }
 
 // Load waits for an image.
-func Load(url string, pixels bool) (*Texture, error) {
+func Load(_ context.Context, url string, pixels bool) (*Texture, error) {
 	image := js.Global().Get("Image").New()
 	done := make(chan error, 1)
 	g := js.FuncOf(func(_ js.Value, args []js.Value) any {

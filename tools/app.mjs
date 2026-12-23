@@ -21,6 +21,8 @@ const steps = {};
 try {
   await page.goto(url);
   await page.waitForSelector('input[placeholder]');
+  // a page made by the server is seen before its program hears anything
+  await page.waitForSelector('#vef:not([data-vef-nodes])');
   await page.evaluate(() => { window.same = true; }); // the page is never loaded again
   const add = async (title) => { await page.fill('input[placeholder]', title); await page.keyboard.press('Enter'); };
   await add('Learn Hago');

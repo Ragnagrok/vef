@@ -19,6 +19,7 @@ module Vef.WebGL
   , Texture, loadTexture, loadPixels
   ) where
 
+import Control.Concurrent.Context (Context, currentContext)
 import Data.Vector (Vector, fromList)
 import Vef.Html (Html, Attribute, canvas)
 import Vef.Tree (Attribute (..), Canvas)
@@ -99,10 +100,10 @@ foreign import go type "*github.com/Ragnagrok/vef/gl.Texture" Texture
 -- (256, 512). loadPixels keeps each of its points a square when it is seen
 -- from near, as small drawings want.
 loadTexture, loadPixels :: String -> IO (Either String Texture)
-loadTexture url = goLoad url False
-loadPixels url = goLoad url True
+loadTexture url = currentContext >>= \c -> goLoad c url False
+loadPixels url = currentContext >>= \c -> goLoad c url True
 
-foreign import go "github.com/Ragnagrok/vef/gl.Load" goLoad :: String -> Bool -> IO (Either String Texture)
+foreign import go "github.com/Ragnagrok/vef/gl.Load" goLoad :: Context -> String -> Bool -> IO (Either String Texture)
 
 foreign import go type "*github.com/Ragnagrok/vef/gl.Scene" Scene
 foreign import go "github.com/Ragnagrok/vef/gl.Begin" goBegin :: Canvas -> Double -> Double -> Double -> Double -> IO Scene

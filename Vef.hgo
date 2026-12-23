@@ -34,9 +34,12 @@ module Vef
 
 import Control.Concurrent
 import Control.Concurrent.Async (race)
+import Control.Concurrent.Context (Context)
 import Control.Monad
 import Data.Json (FromJson, decode)
 import Data.Time (Time, addSeconds, fromUnix, local)
+import Data.Vector (Vector, (!?))
+import Vef.Asking (asking)
 import Vef.Event (Event, bool, number, string)
 import Vef.Program
 import Vef.Tree
@@ -195,9 +198,18 @@ onDocument event f = Sub event (\page -> goOn page "document" event) f
 -- itself: scroll the page with the arrows, or with the space bar.
 --
 --   preventing ((== " ") . key) (onKeyDown (Pressed . key))
+--
+-- In a page that runs in its server (Vef.Server) the browser has to know
+-- before, so there it is asked for each key and button, when the subscription
+-- starts: which can look at those, and at ctrlKey, shiftKey, altKey and
+-- metaKey, and at nothing else of the event.
 preventing :: (Event -> Bool) -> Sub msg -> Sub msg
 preventing which = \case
-  Sub name begin f -> Sub name (\page hear -> begin page (\e -> when (which e) (goPrevent e) >> hear e)) f
+  Sub name begin f -> Sub name (\page hear -> do
+    goPreventing page which
+    off <- begin page (\e -> when (which e) (goPrevent e) >> hear e)
+    goPrevented page
+    pure off) f
   other -> other
 
 -- What an action gives when it ends, however long it takes: what another
@@ -218,8 +230,9 @@ await name action f = Await name $ \tell -> do
 foreign import go "github.com/Ragnagrok/vef/dom.OffOf" goOff :: IO () -> Off
 
 windowSize :: IO (Double, Double)
-windowSize = (,) <$> goWidth <*> goHeight
+windowSize = do
+  size <- asking goWindow
+  pure (fromMaybe 0 (size !? 0), fromMaybe 0 (size !? 1))
 
 foreign import go "github.com/Ragnagrok/vef/dom.Given" goGiven :: () -> String
-foreign import go "github.com/Ragnagrok/vef/dom.Width" goWidth :: IO Double
-foreign import go "github.com/Ragnagrok/vef/dom.Height" goHeight :: IO Double
+foreign import go "github.com/Ragnagrok/vef/dom.Window" goWindow :: Context -> IO (Either String (Vector Double))

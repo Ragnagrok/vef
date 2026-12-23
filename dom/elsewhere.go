@@ -4,27 +4,57 @@ package dom
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"sync/atomic"
 )
 
 // Value is, where there is no browser, what a JSON text says: a test makes
-// events of it.
-type Value struct{ v any }
+// events of it, and a page whose browser is somewhere else has them from there.
+type Value struct {
+	v    any
+	page *Page
+}
 
-type JSFile struct{ name, mime, text string }
+// JSFile has its text in a test. One that a browser somewhere else has is asked
+// for by its number there.
+type JSFile struct {
+	name, mime, text string
+	size, id         int
+	page             *Page
+}
 
 func (f JSFile) Name() string { return f.name }
 func (f JSFile) Type() string { return f.mime }
-func (f JSFile) Size() Int    { return Int(len(f.text)) }
+
+func (f JSFile) Size() Int {
+	if f.id > 0 {
+		return Int(f.size)
+	}
+	return Int(len(f.text))
+}
+
+func (f JSFile) bytes() ([]byte, error) {
+	if f.id == 0 {
+		return []byte(f.text), nil
+	}
+	v, err := f.page.ask(context.Background(), "read", f.id)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", f.name, err)
+	}
+	b, _ := v.([]byte)
+	return b, nil
+}
 
 func FromJSON(text string) Value {
 	var v any
 	if err := json.Unmarshal([]byte(text), &v); err != nil {
 		panic("fromJson: " + err.Error())
 	}
-	return Value{v}
+	return Value{v: v}
 }
 
 func at(path string, v Value) any {
@@ -43,9 +73,12 @@ func Bool(path string, v Value) bool      { b, _ := at(path, v).(bool); return b
 func FileCount(v Value) Int { return Int(len(files(v))) }
 
 func File(v Value, i Int) JSFile {
-	m, _ := files(v)[i].(map[string]any)
-	f := Value{m}
-	return JSFile{String("name", f), String("type", f), String("text", f)}
+	return fileOf(files(v)[i], v.page)
+}
+
+func fileOf(v any, p *Page) JSFile {
+	f := Value{v: v}
+	return JSFile{String("name", f), String("type", f), String("text", f), int(Number("size", f)), int(Number("id", f)), p}
 }
 
 func files(v Value) []any {
@@ -57,7 +90,23 @@ func files(v Value) []any {
 	return nil
 }
 
-func ReadText(f JSFile) (string, error) { return f.text, nil }
+// ReadText has U+FFFD in the place of what is not UTF-8, as a browser's.
+func ReadText(f JSFile) (string, error) {
+	b, err := f.bytes()
+	return strings.ToValidUTF8(strings.TrimPrefix(string(b), "\uFEFF"), "\uFFFD"), err
+}
+
+func ReadURL(f JSFile) (string, error) {
+	b, err := f.bytes()
+	if err != nil {
+		return "", err
+	}
+	mime := f.mime
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b), nil
+}
 
 func needsBrowser() { panic("this needs a browser: build the program with vef web or vef serve") }
 
@@ -66,11 +115,25 @@ type Response struct {
 	Body   string
 }
 
-func ReadURL(JSFile) (string, error) { needsBrowser(); return "", nil }
-func Choose(string, bool) Files      { needsBrowser(); return nil }
-func Prevent(Value)                  {}
-func Width() float64                 { needsBrowser(); return 0 }
-func Height() float64                { needsBrowser(); return 0 }
+func Prevent(Value) {}
+
+// Choose and Window ask the browser of the page whose command calls them.
+func Choose(ctx context.Context, accept string, many bool) (Files, error) {
+	p := pageOf(ctx)
+	v, err := p.ask(ctx, "choose", accept, many)
+	l, _ := v.([]any)
+	fs := make(Files, len(l))
+	for i, f := range l {
+		fs[i] = fileOf(f, p)
+	}
+	return fs, err
+}
+
+func Window(ctx context.Context) ([]float64, error) {
+	v, err := pageOf(ctx).ask(ctx, "window")
+	size := Value{v: v}
+	return []float64{Number("width", size), Number("height", size)}, err
+}
 
 // answering is who answers Fetch here, for a test (Vef.Test).
 var answering atomic.Pointer[func(method, url, body string) Response]

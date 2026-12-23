@@ -107,7 +107,7 @@ the same test drives them all:
 |---|---|---|---|---|
 | `browser` | the browser | 490 bytes, and the program | after 44 ms | after 0.8 ms |
 | `rendered` | the browser, from the page the server made | the page, and the program | after 10 ms | after 0.7 ms |
-| `live` | the server | the page, and 2.2 KB of JavaScript | after 8 ms | after 4.4 ms, and the network |
+| `live` | the server | the page, and 3.4 KB of JavaScript | after 8 ms | after 4.4 ms, and the network |
 
 The times are on one machine, with nothing to wait for from a network: there, `browser` has to bring
 the program first, 200 KB with TinyGo, and then the list. The sizes of scripts are compressed.
@@ -119,10 +119,15 @@ the program first, 200 KB with TinyGo, and then the list. The sizes of scripts a
   changes that come back. What is written in a field while the network is slow is not lost, nor is
   what happens while there is none, for a minute.
 
-In a page that is `live`, `preventing` does nothing, a canvas cannot be painted, the files a user
-chooses do not arrive, and what moves goes at thirty frames a second at most. Its state is in one
-server's memory: with several, a browser has to go on with the same one, and a server that is
-replaced makes its open pages load again.
+In a page that is `live`, what the program needs of the browser is asked through the network: the
+size of the window, the files a user chooses, which go to the server when they are read, and an
+image for `Vef.WebGL`. What that paints is sent as what to do, and a mesh once; 1.6 KB more of
+JavaScript do it. What moves goes at thirty frames a second at most, and what `preventing` prevents is
+decided before the key is pressed.
+
+Its state is in one server's memory. With several, `liveAmong` has each request go on to the server
+that has the page, whichever got it, so what is in front of them need not know of pages. A server
+that is replaced makes its open pages load again.
 
 ## What is not here
 

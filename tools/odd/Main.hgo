@@ -1,25 +1,45 @@
 -- A page with what HTML reads in another way than it was written, for
--- tools/live.mjs: served by Vef.Server's live.
-import Network.HTTP.Server (address, defaultSettings, listen, serveOn)
+-- tools/live.mjs, and with what asks something of the browser: served by
+-- Vef.Server's live, and by two servers that know of each other.
+import Control.Concurrent (forkIO)
+import Network.HTTP.Server (Settings (..), address, defaultSettings, listen, serveOn)
 import Vef
-import Vef.Event (key)
+import Vef.Event (files, key)
+import Vef.File (File, choose, name, readText, size, toUrl)
 import Vef.Html
 import Vef.Server
 import qualified Vef.Svg as Svg
+import Vef.Vector (Vec3 (..))
+import Vef.WebGL
 import Vef.Url (Url, at, param, withParam)
 
 main :: IO ()
 main = do
   routes <- live "/in/" blank (\_ -> odd)
-  listen "localhost:0" >>= either putStrLn (\l -> putStrLn ("serving on http://" ++ address l ++ "/in/") >> serveOn defaultSettings l routes)
+  one <- listening
+  two <- listening
+  let among l = liveAmong Among {own = "http://" ++ address l, secret = "odd"} "/in/" blank (\_ -> odd)
+  _ <- forkIO (among one >>= serveOn defaultSettings one)
+  _ <- forkIO (among two >>= serveOn defaultSettings two)
+  l <- listening
+  putStrLn ("serving on http://" ++ address l ++ "/in/")
+  putStrLn ("two on " ++ address one ++ " " ++ address two)
+  serveOn defaultSettings {maxBody = 100000} l routes
+  where
+    listening = listen "localhost:0" >>= either error pure
 
-data Model = Model {typed :: String, sent :: [String], ticks :: Int, pressed :: String, mended :: Bool}
+data Model = Model
+  { typed :: String, sent :: [String], ticks :: Int, pressed :: String, mended :: Bool
+  , window :: String, given :: [String], turned :: Double, picture :: Maybe Texture
+  }
 
-data Msg = Typed String | Send | Tick | Pressed String | Moved Url | Chosen String
+data Msg
+  = Typed String | Send | Tick | Pressed String | Moved Url | Chosen String
+  | Sized (Double, Double) | Given [File] | Read [String] | Pick | Turn | Loaded (Either String Texture)
 
 odd :: Pages Model Msg
 odd = Pages
-  { start = \url -> (Model {typed = param "typed" url, sent = [], ticks = 0, pressed = "", mended = param "mended" url /= ""}, [])
+  { start = \url -> (Model {typed = param "typed" url, sent = [], ticks = 0, pressed = "", mended = param "mended" url /= "", window = "", given = [], turned = 0, picture = Nothing}, [perform (Sized <$> windowSize)])
   , update = \msg m -> case msg of
       Typed s -> (m {typed = s}, [])
       Send -> (m {sent = m.sent ++ [m.typed], typed = ""}, [focus "long" | m.typed == "look"] ++ [goToInstead (at ["sent"] |> withParam "n" (show (length m.sent + 1)))])
@@ -27,11 +47,40 @@ odd = Pages
       Pressed k -> (m {pressed = k}, [])
       Chosen s -> (m {pressed = s}, [])
       Moved _ -> (m, [])
-  , subscriptions = \m -> [every 100 (\_ -> Tick) | m.ticks < 5] ++ [onKeyDown (Pressed . key)]
+      Sized (w, h) -> (m {window = show (round w :: Int) ++ " " ++ show (round h :: Int)}, [perform (Loaded <$> loadPixels dots)])
+      Given fs -> (m, [perform (Read <$> mapM told fs)])
+      Read said -> (m {given = said}, [])
+      Pick -> (m, [perform (Given <$> choose [".txt"])])
+      Turn -> (m {turned = m.turned + 1}, [])
+      Loaded t -> (m {picture = either (const Nothing) Just t}, [])
+  , subscriptions = \m -> [every 100 (\_ -> Tick) | m.ticks < 5] ++ [preventing ((== "PageDown") . key) (onKeyDown (Pressed . key))]
   , title = \m -> "Odd " ++ show (length m.sent)
   , view
   , moved = Moved
   }
+
+told :: File -> IO String
+told f = do
+  read <- readText f
+  url <- toUrl f
+  pure (name f ++ " " ++ show (size f) ++ " " ++ either ("no: " ++) id read ++ " " ++ either (const "") id url)
+
+-- A picture of two points by two: red and green over blue and white.
+dots :: String
+dots = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFElEQVR4nGP4z8DAAMIM/////w8AH+4F+7C4l8kAAAAASUVORK5CYII="
+
+data Corner = Corner {spot :: Vec3}
+
+square :: Mesh
+square = triangles [vector3 "position" (.spot)] [(c (-1) (-1), c 1 (-1), c 1 1), (c (-1) (-1), c 1 1, c (-1) 1)]
+  where c x y = Corner (Vec3 x y 0)
+
+-- The colour is of the picture, or of what is turned when there is none.
+painted :: Model -> Html msg
+painted m = toHtml [id_ "canvas", width 20, height 20] [entity corners points square ([uniform "turned" (100 * m.turned)] ++ [texture "picture" t | Just t <- [m.picture]])]
+  where
+    corners = "attribute vec3 position; varying vec2 where; void main() { where = position.xy / 2.0 + 0.5; gl_Position = vec4(position, 1); }"
+    points = "precision mediump float; uniform float turned; uniform sampler2D picture; varying vec2 where; void main() { gl_FragColor = vec4(turned / 255.0, texture2D(picture, where).gb, 1); }"
 
 view :: Model -> Html Msg
 view m =
@@ -41,10 +90,17 @@ view m =
     , ul [id_ "sent"] [li [] [text s] | s <- m.sent]
     , p [id_ "ticks"] [text "", text "ticks: ", text (show m.ticks), text "", text " <&>"]
     , p [id_ "pressed"] [text m.pressed]
+    , p [id_ "window"] [text m.window]
+    , input [id_ "files", type_ "file", multiple True, on "change" (Just . Given . files)] []
+    , ul [id_ "given"] [li [] [text g] | g <- m.given]
+    , button [id_ "pick", onClick Pick] [text "Pick"]
+    , button [id_ "turn", onClick Turn] [text "Turn"]
+    , painted m
+    , div [id_ "tall"] []
     , pre [] [text "\nline\n  two"]
     , textarea [id_ "long", value "\nlong\n<b>"] []
     , select [id_ "choice", value "b", onInput Chosen] [option [value v] [text v] | v <- ["a", "b", "c"]]
-    , node "style" [] [text "#said > b { color: red }"]
+    , node "style" [] [text "#said > b { color: red } #tall { height: 3000px }"]
     , Svg.svg [Svg.viewBox 0 0 10 10] [Svg.circle [Svg.cx 5, Svg.cy 5, Svg.r 3] []]
       -- a browser puts a tbody here, so this page has to be made again
     , if m.mended then table [] [tr [] [td [] [text "cell"]]] else text "no table"
