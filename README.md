@@ -37,7 +37,7 @@ with what it is for.
 
 ## Running an example
 
-It needs [`hago`](https://github.com/Ragnagrok/hago) on the `PATH` (or in `HAGO`) and Go 1.25 or
+It needs [`hago`](https://github.com/Ragnagrok/hago) on the `PATH` (or in `HAGO`) and Go 1.27 or
 later:
 
 ```sh
